@@ -21,8 +21,13 @@
       <span>ProA · La Falda</span>
     </div>
     <h2>Crea tu cuenta</h2>
-    <p class="formulario-intro">Sumate a la comunidad de gestión de tutorías.</p>
+    <p class="formulario-intro">
+      Elegí el rol con el que vas a ingresar a la plataforma.
+    </p>
     <p v-if="mensaje" class="mensaje-registro" role="status">{{ mensaje }}</p>
+    <p v-if="!configurado" class="mensaje-registro" role="alert">
+      La conexión con Supabase todavía no está configurada.
+    </p>
 
     <form @submit.prevent="enviarFormulario" novalidate>
       <div class="campo">
@@ -37,6 +42,14 @@
       </div>
 
       <div class="campo">
+        <label for="registro-rol">Rol</label>
+        <select id="registro-rol" v-model="rol" required>
+          <option value="Docente">Docente</option>
+          <option value="Equipo de gestión">Equipo de gestión</option>
+        </select>
+      </div>
+
+      <div class="campo">
         <label for="registro-email">Correo electrónico</label>
         <input
           id="registro-email"
@@ -45,44 +58,6 @@
           placeholder="ejemplo@correo.com"
         />
         <p v-if="errorEmail" class="error-campo">{{ errorEmail }}</p>
-      </div>
-
-      <div class="campo">
-        <label>¿Qué tipo de usuario eres?</label>
-        <div class="selector">
-          <div
-            class="selector-valor"
-            role="button"
-            tabindex="0"
-            aria-label="Seleccionar rol"
-            @keydown.enter="mostrarOpcionesRol = !mostrarOpcionesRol"
-            @keydown.space.prevent="mostrarOpcionesRol = !mostrarOpcionesRol"
-            @click="mostrarOpcionesRol = !mostrarOpcionesRol"
-          >
-            <span :class="{ placeholder: rol === '' }">
-              {{ rol === '' ? 'Seleccionar rol' : rol }}
-            </span>
-            <span class="flecha" :class="{ arriba: mostrarOpcionesRol }"
-              >▾</span
-            >
-          </div>
-
-          <ul v-if="mostrarOpcionesRol" class="selector-lista">
-            <li
-              v-for="opcion in opcionesRol"
-              :key="opcion"
-              class="selector-opcion"
-              role="button"
-              tabindex="0"
-              @keydown.enter="elegirRol(opcion)"
-              @keydown.space.prevent="elegirRol(opcion)"
-              @click="elegirRol(opcion)"
-            >
-              {{ opcion }}
-            </li>
-          </ul>
-        </div>
-        <p v-if="errorRol" class="error-campo">{{ errorRol }}</p>
       </div>
 
       <div class="campo">
@@ -167,6 +142,7 @@ export default {
   emits: ['registrar-cuenta'],
   props: {
     mensaje: { type: String, default: '' },
+    configurado: { type: Boolean, default: false },
   },
 
   data() {
@@ -174,10 +150,8 @@ export default {
       verIcono,
       esconderIcono,
       nombre: '',
+      rol: 'Docente',
       email: '',
-      rol: '',
-      opcionesRol: ['Equipo de gestión', 'Docente'],
-      mostrarOpcionesRol: false,
       contrasena: '',
       confirmarContrasena: '',
       mostrarContrasena: false,
@@ -229,11 +203,6 @@ export default {
       return ''
     },
 
-    errorRol() {
-      if (!this.intentoEnvio) return ''
-      return this.rol === '' ? 'Seleccioná una opción.' : ''
-    },
-
     errorContrasena() {
       if (!this.intentoEnvio) return ''
       if (this.contrasena === '') return 'Completá este campo.'
@@ -256,7 +225,6 @@ export default {
         this.nombre.trim() !== '' &&
         this.email.trim() !== '' &&
         this.emailValido &&
-        this.rol !== '' &&
         this.contrasenaValida &&
         this.confirmarContrasena !== '' &&
         this.contrasena === this.confirmarContrasena
@@ -265,11 +233,6 @@ export default {
   },
 
   methods: {
-    elegirRol(opcion) {
-      this.rol = opcion
-      this.mostrarOpcionesRol = false
-    },
-
     enviarFormulario() {
       this.intentoEnvio = true
 
@@ -279,15 +242,15 @@ export default {
         'registrar-cuenta',
         {
           nombre: this.nombre.trim(),
-          email: this.email.trim(),
           rol: this.rol,
+          email: this.email.trim(),
           contrasena: this.contrasena,
         },
         (registrado) => {
           if (!registrado) return
           this.nombre = ''
+          this.rol = 'Docente'
           this.email = ''
-          this.rol = ''
           this.contrasena = ''
           this.confirmarContrasena = ''
           this.intentoEnvio = false

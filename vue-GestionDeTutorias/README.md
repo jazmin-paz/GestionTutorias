@@ -1,39 +1,57 @@
 # Gestión de Tutorías
 
-Aplicación Vue 3 para organizar tutorías escolares.
+Aplicación Vue 3 para organizar tutorías escolares con cuentas y datos compartidos mediante Supabase.
 
-## Ejecutar
+## Configuración inicial
 
-Requiere Node.js 22.18+ o 24.12+.
+Requiere Node.js 22.18+ o 24.12+ y un proyecto Supabase.
 
-```powershell
-cd vue-GestionDeTutorias
-npm install
-npm run dev
+1. En Supabase, ejecutá desde **SQL Editor** estos SQL, en orden: [configuración inicial](./supabase/migrations/20261202000000_tutorias_auth_and_shared_records.sql), [selección de rol al registrarse](./supabase/migrations/20261203000000_registro_roles.sql) y [catálogo escolar compartido](./supabase/migrations/20261204000000_catalogo_escolar_compartido.sql).
+2. Copiá `.env.example` como `.env.local` y completá las credenciales públicas del proyecto:
+
+   ```dotenv
+   VITE_SUPABASE_URL=https://tu-proyecto.supabase.co
+   VITE_SUPABASE_ANON_KEY=tu-clave-publica
+   ```
+
+3. En **Authentication → URL Configuration**, configurá **Site URL** como `http://127.0.0.1:5174` y agregá `http://127.0.0.1:5174/**` a los redirect URLs. Al publicar la aplicación, actualizá ambas con el dominio público. Para recuperar contraseñas, habilitá el proveedor de email.
+4. Instalá dependencias y ejecutá la aplicación:
+
+   ```powershell
+   npm install
+   npm run dev
+   ```
+
+El formulario permite elegir **Docente** o **Equipo de gestión** para probar ambas experiencias. Esta elección pública es temporal: hasta implementar aprobación de roles, cualquier persona que se registre puede elegir gestión y acceder a los datos institucionales. Usalo solo con datos de prueba y no publiques la aplicación así. No compartas ni pongas claves `service_role` en el frontend.
+
+### Habilitar una cuenta de gestión
+
+Para asignar el rol manualmente (por ejemplo, cuando se deshabilite la selección pública), usá SQL Editor después de comprobar la cuenta y el correo de la persona:
+
+```sql
+update public.profiles
+set role = 'Equipo de gestión'
+where id = (
+  select id from auth.users
+  where email = 'preceptoria@tu-escuela.edu'
+);
 ```
 
-Abrí la dirección que muestra Vite. No hace falta configurar Supabase ni crear claves.
+La selección de rol durante el registro es únicamente para la etapa de pruebas; en producción debe reemplazarse por una asignación controlada.
 
-## CrearTutoria
+## Roles y datos
 
-Desde el icono debajo del inicio se pueden programar tutorías con estudiante, curso, materia, fecha y hora, contenidos y correos de contacto. Los datos se guardan en el almacenamiento local del navegador.
+- **Docente:** programa y modifica sus propias tutorías, registra contenidos y observaciones docentes, y consulta su calendario e historial.
+- **Equipo de gestión:** tiene un panel con estadísticas institucionales, consulta las convocatorias de todas las cuentas docentes, filtra por estudiante, curso, materia, estado y docente, y registra la asistencia y su justificación.
+- Gestión también administra el padrón de estudiantes y las materias de cada año desde **Datos de la escuela**. Los docentes solo pueden seleccionar años y materias definidos ahí; estudiantes, materias y tutorías se comparten desde Supabase.
+- El panel de gestión muestra primero la vista general y permite filtrar por cada uno de los seis años. El historial y las asistencias permiten filtrar por curso y buscar estudiantes del padrón.
+- Las tablas del catálogo usan RLS: docentes autenticados solo leen registros activos y únicamente gestión puede crear, modificar o eliminar. Las bajas se pueden revertir; la eliminación definitiva pide confirmación y se bloquea si el dato está vinculado a tutorías históricas.
+- Las tutorías y asistencias se guardan en Supabase y se comparten respetando RLS. La base de datos también impide que un docente cambie asistencias o consulte registros de otras cuentas.
+- El catálogo incluye estudiantes ficticios de ejemplo, que pueden editarse o eliminarse antes de usar datos reales. Los cursos/materias, teléfono, foto y notas personales existentes siguen almacenándose localmente por cuenta/navegador. Los registros históricos del modo local no se importan automáticamente a Supabase.
 
-- Los cursos y materias se comparten con el calendario; al elegir un curso, el formulario muestra sus materias y una lista de estudiantes de prueba.
-- Se puede programar una tutoría con menos de 48 horas de anticipación y editarla sin ese límite.
-- El aviso debe configurarse para un momento futuro anterior a la cita. Puede prepararse desde la agenda al llegar la hora elegida.
-- Una vez vencida la hora del aviso, la app muestra **Preparar aviso**. Al pulsarlo, abre un borrador de correo para estudiante y familia; hay que confirmar el envío desde el programa de correo.
-- Después de la tutoría se registra presente, ausente o justificada, con el motivo correspondiente.
-- Para una ausencia se puede preparar un informe por correo a estudiante y familia.
+Las notificaciones y los informes de inasistencia siguen abriendo un borrador de correo para confirmar manualmente; no se envían automáticamente.
 
-**Límites del modo local:** las tutorías quedan solo en ese navegador y dispositivo; no se sincronizan con otras personas ni se respaldan en un servidor. Los avisos no se envían automáticamente: la app debe estar abierta para mostrar cuándo están listos, y el correo se envía al confirmar el borrador. Para automatizar avisos o compartir datos entre usuarios hace falta un backend.
-
-Para probar el panel, usá la cuenta de demostración **Giovana** con contraseña **1234**. Las cuentas nuevas solo existen durante la sesión actual; después de recargar, hay que volver a registrarlas para entrar. Las citas de cada correo quedan guardadas en el mismo navegador. Este acceso local es de demostración y no protege información sensible.
-
-## Otras secciones y pruebas
-
-El panel conserva cursos y materias localmente, y el calendario muestra las tutorías del curso y la materia seleccionados. Biblioteca incluye el historial (con filtros por curso y materia), el registro de asistencia y observaciones nuevas o asociadas a tutorías pasadas. Estos datos también quedan en el almacenamiento local del navegador.
-
-El ícono de usuario abre el perfil con foto, nombre, teléfono, cargo y resumen de cursos/materias. El correo y el cargo no se pueden editar desde el perfil. Las imágenes se aceptan solo en formatos JPG, PNG o WebP, con límite de 5 MB, y se reducen antes de guardarse. La foto y los datos del perfil se almacenan localmente por cuenta; como esta demostración no tiene autenticación de servidor ni cifrado, no debe usarse con datos sensibles.
+## Desarrollo y pruebas
 
 ```powershell
 npm run build
@@ -41,4 +59,4 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Las pruebas recorren las pantallas en escritorio y móvil. Para usar Chrome instalado, definir `CHROME_PATH` con la ruta completa del ejecutable.
+Las pruebas de integración usan respuestas Supabase simuladas y no necesitan credenciales ni un proyecto real. Para producción, configurá las credenciales en `.env.local`.

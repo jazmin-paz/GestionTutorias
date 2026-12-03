@@ -1,6 +1,6 @@
 # GestionTutorias
 
-La aplicación integrada está en `vue-GestionDeTutorias`. Para ejecutarla:
+La aplicación integrada está en `vue-GestionDeTutorias` y utiliza Supabase para el inicio de sesión, las cuentas y los registros compartidos. Configurá `.env.local` y aplicá la migración indicada en su README antes de ejecutarla:
 
 ```sh
 cd vue-GestionDeTutorias
@@ -8,7 +8,7 @@ npm install
 npm run dev
 ```
 
-Consultá [la guía de ejecución, pruebas e integración](vue-GestionDeTutorias/README.md). El prototipo funciona sin servidor y conserva datos solo durante la sesión; el envío de correos y el almacenamiento permanente siguen pendientes.
+Consultá [la guía de configuración, roles y pruebas](vue-GestionDeTutorias/README.md). El envío de correos sigue requiriendo confirmación manual desde el programa de correo.
 
 ## Descripción del proyecto
 

@@ -1,514 +1,522 @@
 import { test, expect } from '@playwright/test'
 
-test('registro conserva validaciones y permite acceder con una cuenta local', async ({
-  page,
-}) => {
-  const errores = []
-  page.on('pageerror', (error) => errores.push(error.message))
-  await page.goto('/')
-  await expect(page.locator('header')).toHaveCount(0)
-  await expect(
-    page.getByText('Prototipo sin servidor.', { exact: false }),
-  ).toHaveCount(0)
-  await expect(
-    page.getByRole('button', { name: 'Explorar demostración' }),
-  ).toHaveCount(0)
-  await page.getByRole('link', { name: 'REGISTRATE', exact: true }).click()
-  await page.getByRole('button', { name: 'Registrarme', exact: true }).click()
-  await expect(
-    page.getByText('Completá este campo.', { exact: true }),
-  ).toHaveCount(4)
-  await expect(
-    page.getByText('Seleccioná una opción.', { exact: true }),
-  ).toBeVisible()
-  await page.getByLabel('Nombre y apellido').fill('Docente de prueba')
-  await page
-    .getByLabel('Correo electrónico', { exact: true })
-    .fill('docente@example.com')
-  await page
-    .getByRole('button', { name: 'Seleccionar rol', exact: true })
-    .click()
-  await page.getByRole('button', { name: 'Docente', exact: true }).click()
-  await page.getByLabel('Contraseña', { exact: true }).fill('1234')
-  await page.getByLabel('Confirmar contraseña', { exact: true }).fill('otra')
-  await expect(
-    page.getByText('Debe tener 8+ caracteres', { exact: false }),
-  ).toBeVisible()
-  await expect(
-    page.getByText('Las contraseñas no coinciden.', { exact: true }),
-  ).toBeVisible()
-  await page.getByLabel('Contraseña', { exact: true }).fill('Prueba123!')
-  await page
-    .getByLabel('Confirmar contraseña', { exact: true })
-    .fill('Prueba123!')
-  await page
-    .getByRole('button', { name: 'Mostrar contraseña', exact: true })
-    .click()
-  await expect(page.getByLabel('Contraseña', { exact: true })).toHaveAttribute(
-    'type',
-    'text',
-  )
-  expect(
-    await page
-      .locator('.icono-ojo')
-      .evaluateAll((imgs) =>
-        imgs.every((img) => img.complete && img.naturalWidth > 0),
-      ),
-  ).toBe(true)
-  await page
-    .getByRole('button', { name: 'Ocultar contraseña', exact: true })
-    .click()
-  await page.screenshot({
-    path: `test-results/registro-${page.viewportSize().width}.png`,
-    fullPage: true,
-  })
-  await page.getByRole('button', { name: 'Registrarme', exact: true }).click()
-  await expect(
-    page.getByRole('heading', { name: 'INICIO DE SESIÓN' }),
-  ).toBeVisible()
-  await page.getByLabel('Nombre de la cuenta o correo').fill('Docente de prueba')
-  await page.getByLabel('Contraseña', { exact: true }).fill('incorrecta')
-  await page.getByRole('button', { name: 'ACCEDER', exact: true }).click()
-  await expect(page.getByRole('status')).toContainText('incorrectos')
-  await page.getByLabel('Contraseña', { exact: true }).fill('Prueba123!')
-  await page.getByRole('button', { name: 'ACCEDER', exact: true }).click()
-  await expect(
-    page.getByRole('heading', { name: 'Mis Tutorías' }),
-  ).toBeVisible()
-  expect(errores).toEqual([])
-})
+const docenteId = '11111111-1111-4111-8111-111111111111'
+const gestionId = '22222222-2222-4222-8222-222222222222'
+const tutoriaId = '33333333-3333-4333-8333-333333333333'
+const otraTutoriaId = '44444444-4444-4444-8444-444444444444'
 
-test('componentes de cursos, materias y biblioteca mantienen los datos al navegar', async ({
-  page,
-}) => {
-  const errores = []
-  page.on('pageerror', (error) => errores.push(error.message))
-  await page.goto('/#panel')
-  await page
-    .getByRole('button', { name: '+ Agregar curso', exact: true })
-    .click()
-  await page
-    .getByRole('button', { name: '+ Agregar curso', exact: true })
-    .click()
-  await page.getByRole('button', { name: 'Curso 4', exact: true }).click()
-  await expect(
-    page.getByRole('heading', { name: 'Cuarto año', exact: true }),
-  ).toBeVisible()
-  await page
-    .getByRole('button', { name: '+ Agregar materia', exact: true })
-    .click()
-  await page
-    .getByRole('textbox', { name: 'Nombre de la materia' })
-    .fill('Programación')
-  await page.getByRole('button', { name: 'Agregar', exact: true }).click()
-  await page.getByRole('button', { name: 'Curso 5', exact: true }).click()
-  await expect(page.getByText('Programación', { exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Curso 4', exact: true }).click()
-  await expect(page.getByText('Programación', { exact: true })).toBeVisible()
-  await expect(page.locator('.nombre-dia')).toHaveCount(7)
-  await expect(page.getByRole('button', { name: 'Mes siguiente' })).toHaveCount(1)
-  await page.getByRole('link', { name: 'Biblioteca', exact: true }).click()
-  await expect(
-    page.getByRole('heading', { name: 'Biblioteca', exact: true }),
-  ).toBeVisible()
-  await page.getByRole('link', { name: /Observaciones/ }).click()
-  await page.getByRole('tab', { name: /Notas solo para vos/ }).click()
-  await page.getByLabel('Fecha', { exact: true }).fill('2026-10-16')
-  await page.getByLabel('Título', { exact: true }).fill('Seguimiento')
-  await page.getByLabel('Tu nota privada', { exact: true }).fill('Variables y funciones')
-  await page
-    .getByRole('button', { name: 'Guardar nota privada', exact: true })
-    .click()
-  await expect(page.getByRole('status')).toContainText('solo para tu registro')
-  await page
-    .getByLabel('Tu nota privada', { exact: true })
-    .fill('Cambio sin guardar')
-  await page.getByRole('button', { name: 'Cancelar', exact: true }).click()
-  await expect(
-    page.getByLabel('Tu nota privada', { exact: true }),
-  ).toHaveValue('Variables y funciones')
-  await page.getByRole('button', { name: 'Volver a Biblioteca' }).click()
-  await page.getByRole('link', { name: /Observaciones/ }).click()
-  await page.getByRole('tab', { name: /Notas solo para vos/ }).click()
-  await expect(
-    page.getByLabel('Tu nota privada', { exact: true }),
-  ).toHaveValue('Variables y funciones')
-  await page.screenshot({
-    path: `test-results/observaciones-${page.viewportSize().width}.png`,
-    fullPage: true,
-  })
-  await page.getByRole('link', { name: 'Inicio', exact: true }).click()
-  await expect(page.getByText('Programación', { exact: true })).toBeVisible()
-  page.once('dialog', (dialog) => dialog.accept())
-  await page
-    .getByRole('button', { name: 'Eliminar Programación', exact: true })
-    .click()
-  await expect(page.getByText('Programación', { exact: true })).toHaveCount(0)
-  await page.getByRole('link', { name: 'CrearTutoria', exact: true }).click()
-  await expect(
-    page.getByRole('heading', { name: 'CrearTutoria', exact: true }),
-  ).toBeVisible()
-  await expect(
-    page.getByText('Iniciá sesión para programar y administrar tus tutorías.'),
-  ).toBeVisible()
-  expect(errores).toEqual([])
-})
+function aniosIniciales() {
+  return ['Primer año', 'Segundo año', 'Tercer año', 'Cuarto año', 'Quinto año', 'Sexto año']
+    .map((name, index) => ({ id: index + 1, name, display_order: index + 1 }))
+}
 
-test('recuperación conserva formulario y enlace originales', async ({
-  page,
-}) => {
-  await page.goto('/')
-  await page
-    .getByRole('link', { name: 'Restablecer contraseña', exact: true })
-    .click()
-  await page.getByLabel('EMAIL', { exact: true }).fill('no-es-email')
-  await page
-    .getByRole('button', { name: 'RESTABLECER CONTRASEÑA', exact: true })
-    .click()
-  await expect(page.getByRole('status')).toBeEmpty()
-  await page.getByLabel('EMAIL', { exact: true }).fill('docente@example.com')
-  await page
-    .getByRole('button', { name: 'RESTABLECER CONTRASEÑA', exact: true })
-    .click()
-  await expect(page.getByRole('status')).toContainText('necesita un servicio')
-  await page.getByRole('link', { name: 'INICIAR SESIÓN', exact: true }).click()
-  await expect(
-    page.getByRole('heading', { name: 'INICIO DE SESIÓN' }),
-  ).toBeVisible()
-})
+function materiasIniciales() {
+  return [
+    { id: 'a0000001-0000-4000-8000-000000000001', school_year_id: 1, name: 'Matemática', color: '#b9d9c5', is_active: true },
+    { id: 'a0000002-0000-4000-8000-000000000002', school_year_id: 1, name: 'Pensamiento computacional', color: '#f0dfa5', is_active: true },
+    { id: 'a0000003-0000-4000-8000-000000000003', school_year_id: 1, name: 'Inglés', color: '#edc3c8', is_active: true },
+    { id: 'a0000004-0000-4000-8000-000000000004', school_year_id: 4, name: 'Bases de datos', color: '#b9d9c5', is_active: true },
+  ]
+}
 
-test('CrearTutoria funciona sin configuración externa', async ({
-  page,
-}) => {
-  await page.goto('/')
-  await page.getByLabel('Nombre de la cuenta o correo').fill('Giovana')
-  await page.getByLabel('Contraseña', { exact: true }).fill('1234')
-  await page.getByRole('button', { name: 'ACCEDER', exact: true }).click()
-  await page
-    .getByRole('link', { name: 'CrearTutoria', exact: true })
-    .click()
+function estudiantesIniciales() {
+  return [
+    { id: 'b0000001-0000-4000-8000-000000000001', school_year_id: 1, full_name: 'Mateo González', is_active: true },
+    { id: 'b0000002-0000-4000-8000-000000000002', school_year_id: 1, full_name: 'Valentina Rodríguez', is_active: true },
+    { id: 'b0000003-0000-4000-8000-000000000003', school_year_id: 1, full_name: 'Santiago Fernández', is_active: true },
+    { id: 'b0000004-0000-4000-8000-000000000004', school_year_id: 2, full_name: 'Camila Martínez', is_active: true },
+    { id: 'b0000005-0000-4000-8000-000000000005', school_year_id: 2, full_name: 'Tomás López', is_active: true },
+    { id: 'b0000006-0000-4000-8000-000000000006', school_year_id: 2, full_name: 'Martina Sánchez', is_active: true },
+    { id: 'b0000007-0000-4000-8000-000000000007', school_year_id: 3, full_name: 'Lucas Romero', is_active: true },
+    { id: 'b0000008-0000-4000-8000-000000000008', school_year_id: 3, full_name: 'Agustina Torres', is_active: true },
+    { id: 'b0000009-0000-4000-8000-000000000009', school_year_id: 3, full_name: 'Benjamín Herrera', is_active: true },
+    { id: 'b0000010-0000-4000-8000-000000000010', school_year_id: 4, full_name: 'Julieta Castro', is_active: true },
+    { id: 'b0000011-0000-4000-8000-000000000011', school_year_id: 4, full_name: 'Franco Medina', is_active: true },
+    { id: 'b0000012-0000-4000-8000-000000000012', school_year_id: 5, full_name: 'Sofía Navarro', is_active: true },
+    { id: 'b0000013-0000-4000-8000-000000000013', school_year_id: 5, full_name: 'Juan Cruz Molina', is_active: true },
+    { id: 'b0000014-0000-4000-8000-000000000014', school_year_id: 6, full_name: 'Emilia Vargas', is_active: true },
+    { id: 'b0000015-0000-4000-8000-000000000015', school_year_id: 6, full_name: 'Nicolás Pereyra', is_active: true },
+  ]
+}
 
-  await expect(
-    page.getByRole('heading', { name: 'CrearTutoria', exact: true }),
-  ).toBeVisible()
-  await expect(
-    page.getByRole('heading', { name: 'Programar tutoría' }),
-  ).toBeVisible()
-  await expect(page.getByLabel('Correo del estudiante')).toBeVisible()
-  await expect(page.getByLabel('Correo de la familia')).toBeVisible()
-})
-
-test('CrearTutoria guarda la cita localmente y permite editarla sin límite de 48 horas', async ({
-  page,
-}) => {
-  const fechaLocal = (fecha) => {
-    const ajuste = fecha.getTimezoneOffset() * 60000
-    return new Date(fecha.getTime() - ajuste).toISOString()
-  }
-  const fechaTutoria = new Date(Date.now() + 6 * 60 * 60 * 1000)
-  fechaTutoria.setMinutes(0, 0, 0)
-  const horaTutoria = `${String(fechaTutoria.getHours()).padStart(2, '0')}:00`
-  const fechaAviso = new Date(fechaTutoria.getTime() - 60 * 60 * 1000)
-
-  await page.goto('/')
-  await page.getByLabel('Nombre de la cuenta o correo').fill('Giovana')
-  await page.getByLabel('Contraseña', { exact: true }).fill('1234')
-  await page.getByRole('button', { name: 'ACCEDER', exact: true }).click()
-  await page.getByRole('button', { name: 'Curso 3', exact: true }).click()
-  await page
-    .getByRole('button', { name: '+ Agregar materia', exact: true })
-    .click()
-  await page
-    .getByRole('textbox', { name: 'Nombre de la materia' })
-    .fill('Matemática')
-  await page.getByRole('button', { name: 'Agregar', exact: true }).click()
-  await page.getByRole('link', { name: 'CrearTutoria', exact: true }).click()
-  await page.getByLabel('Curso', { exact: true }).selectOption({ label: 'Tercer año' })
-  await page.getByLabel('Asignatura', { exact: true }).selectOption('Matemática')
-  await page.getByLabel('Estudiante', { exact: true }).selectOption('Lucas Romero')
-  await page
-    .getByLabel('Fecha de la tutoría')
-    .fill(fechaLocal(fechaTutoria).slice(0, 10))
-  await page.getByLabel('Hora').fill(horaTutoria)
-  await page
-    .getByLabel('Enviar aviso el')
-    .fill(fechaLocal(fechaAviso).slice(0, 16))
-  await page
-    .getByLabel('Correo del estudiante')
-    .fill('estudiante@example.com')
-  await page
-    .getByLabel('Correo de la familia')
-    .fill('familia@example.com')
-  await page
-    .getByLabel('Contenidos a trabajar')
-    .fill('Ecuaciones')
-  await page.getByRole('button', { name: 'Programar tutoría' }).click()
-
-  await expect(page.getByText('Lucas Romero')).toBeVisible()
-  await expect(page.getByText('Aviso programado')).toBeVisible()
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        JSON.parse(localStorage.getItem('gestion-tutorias:cuenta-demo') || '[]')
-          .length,
-      ),
-    )
-    .toBe(1)
-
-  await page.getByRole('link', { name: 'Inicio', exact: true }).click()
-  await page.getByRole('button', { name: 'Curso 3', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Próximas tutorías' })).toBeVisible()
-  await expect(page.locator('.tarjeta-proxima')).toContainText('Lucas Romero')
-  await expect(page.locator('.evento-tutoria')).toContainText('Lucas Romero')
-  await expect(page.locator('.evento-tutoria')).toContainText('Matemática')
-  await page.getByRole('link', { name: 'CrearTutoria', exact: true }).click()
-  await page.getByRole('button', { name: 'Editar', exact: true }).click()
-  await page.getByLabel('Contenidos a trabajar').fill('Ecuaciones lineales')
-  await page.getByRole('button', { name: 'Guardar cambios' }).click()
-  await expect(page.getByText('Ecuaciones lineales')).toBeVisible()
-
-  await page.goto('/')
-  await page.getByLabel('Nombre de la cuenta o correo').fill('Giovana')
-  await page.getByLabel('Contraseña', { exact: true }).fill('1234')
-  await page.getByRole('button', { name: 'ACCEDER', exact: true }).click()
-  await page.getByRole('link', { name: 'CrearTutoria', exact: true }).click()
-  await expect(page.getByText('Lucas Romero')).toBeVisible()
-  await expect(page.getByText('Ecuaciones lineales')).toBeVisible()
-})
-
-test('CrearTutoria registra ausencia y justificación localmente', async ({
-  page,
-}) => {
-  const fechaPasada = new Date(Date.now() - 24 * 60 * 60 * 1000)
-  const fecha = `${fechaPasada.getFullYear()}-${String(fechaPasada.getMonth() + 1).padStart(2, '0')}-${String(fechaPasada.getDate()).padStart(2, '0')}`
-  const cita = {
-    id: 'tutoria-pasada',
-    created_by: 'cuenta-demo',
-    profesor: 'Giovana',
-    estudiante: 'Estudiante de prueba',
-    email_estudiante: 'estudiante@example.com',
-    email_familia: 'familia@example.com',
-    curso: '3° año',
-    asignatura: 'Matemática',
-    fecha_tutoria: fecha,
-    hora_tutoria: '00:00',
-    notificacion_programada_para: new Date(Date.now() - 2 * 86400000).toISOString(),
-    contenidos: 'Ecuaciones',
-    asistencia_estado: 'pendiente',
-    motivo_inasistencia: '',
-    notificacion_estado: 'pendiente',
-    informe_estado: 'no_aplica',
-  }
-
-  await page.addInitScript((citaSemilla) => {
-    localStorage.setItem(
-      'gestion-tutorias:cuenta-demo',
-      JSON.stringify([citaSemilla]),
-    )
-  }, cita)
-  await page.goto('/')
-  await page.getByLabel('Nombre de la cuenta o correo').fill('Giovana')
-  await page.getByLabel('Contraseña', { exact: true }).fill('1234')
-  await page.getByRole('button', { name: 'ACCEDER', exact: true }).click()
-  await page.getByRole('link', { name: 'CrearTutoria', exact: true }).click()
-  await page.getByRole('button', { name: 'Registrar asistencia' }).click()
-  await page
-    .getByLabel('Resultado de la tutoría')
-    .selectOption('ausente')
-  await page.getByLabel('Motivo de inasistencia').fill('Enfermedad')
-  await page.getByRole('button', { name: 'Guardar asistencia' }).click()
-  await expect(page.getByText('Ausente', { exact: true })).toBeVisible()
-  await expect(
-    page.getByRole('button', { name: 'Preparar informe' }),
-  ).toBeVisible()
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-            const [guardada] = JSON.parse(
-          localStorage.getItem('gestion-tutorias:cuenta-demo') || '[]',
-        )
-        return [guardada.asistencia_estado, guardada.motivo_inasistencia]
-      }),
-    )
-    .toEqual(['ausente', 'Enfermedad'])
-
-  await page.getByRole('button', { name: 'Editar asistencia' }).click()
-  await page
-    .getByLabel('Resultado de la tutoría')
-    .selectOption('justificada')
-  await page
-    .getByLabel('Detalle de la justificación')
-    .fill('Certificado médico')
-  await page.getByRole('button', { name: 'Guardar asistencia' }).click()
-  await expect(page.getByText('Justificada', { exact: true })).toBeVisible()
-  await expect(
-    page.getByText('Certificado médico', { exact: false }),
-  ).toBeVisible()
-  await expect(
-    page.getByRole('button', { name: 'Preparar informe' }),
-  ).toHaveCount(0)
-})
-
-test('historial, asistencias y observaciones comparten tutorías guardadas', async ({
-  page,
-}) => {
-  const fechaRelativa = (desplazamiento) => {
-    const fecha = new Date(Date.now() + desplazamiento)
-    return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`
-  }
-  const tutorias = [
+function tutoriasIniciales() {
+  return [
     {
-      id: 'pasada',
+      id: tutoriaId,
+      created_by: docenteId,
+      profesor: 'Docente Uno',
       estudiante: 'Mateo González',
+      email_estudiante: 'mateo@example.com',
+      email_familia: 'familia@example.com',
       curso: 'Primer año',
-      asignatura: 'Lengua',
-      fecha_tutoria: fechaRelativa(-2 * 86400000),
-      hora_tutoria: '10:00',
-      contenidos: 'Comprensión lectora',
-      asistencia_estado: 'ausente',
-      motivo_inasistencia: 'Enfermedad',
-    },
-    {
-      id: 'futura',
-      estudiante: 'Lucas Romero',
-      curso: 'Tercer año',
       asignatura: 'Matemática',
-      fecha_tutoria: fechaRelativa(2 * 86400000),
-      hora_tutoria: '11:00',
-      contenidos: 'Ecuaciones',
+      fecha_tutoria: '2026-11-15',
+      hora_tutoria: '09:00:00',
+      notificacion_programada_para: '2026-11-14T09:00:00.000Z',
+      contenidos: 'Fracciones',
+      observacion_docente: '',
       asistencia_estado: 'pendiente',
       motivo_inasistencia: '',
+      notificacion_estado: 'pendiente',
+      informe_estado: 'no_aplica',
+    },
+    {
+      id: otraTutoriaId,
+      created_by: '55555555-5555-4555-8555-555555555555',
+      profesor: 'Docente Dos',
+      estudiante: 'Camila Martínez',
+      email_estudiante: 'camila@example.com',
+      email_familia: 'familia-camila@example.com',
+      curso: 'Segundo año',
+      asignatura: 'Lengua',
+      fecha_tutoria: '2026-11-12',
+      hora_tutoria: '10:30:00',
+      notificacion_programada_para: '2026-11-11T09:00:00.000Z',
+      contenidos: 'Comprensión lectora',
+      observacion_docente: '',
+      asistencia_estado: 'ausente',
+      motivo_inasistencia: 'No se presentó',
+      notificacion_estado: 'pendiente',
+      informe_estado: 'pendiente',
     },
   ]
+}
 
-  await page.addInitScript((registros) => {
-    localStorage.setItem(
-      'gestion-tutorias:cuenta-demo',
-      JSON.stringify(registros),
-    )
-  }, tutorias)
-  await page.goto('/#historial')
-  await expect(
-    page.getByRole('heading', { name: 'Historial de tutorías' }),
-  ).toBeVisible()
-  await expect(page.getByText('Mateo González', { exact: true })).toBeVisible()
-  await page.getByLabel('Filtrar por curso').selectOption('Primer año')
-  await page.getByLabel('Filtrar por materia').selectOption('Lengua')
-  await expect(page.getByText('Lucas Romero', { exact: true })).toHaveCount(0)
-  await page.getByLabel('Ordenar historial').selectOption('sin_orden')
+async function mockSupabase(page, rol) {
+  const userId = rol === 'Equipo de gestión' ? gestionId : docenteId
+  const profile = {
+    id: userId,
+    full_name: rol === 'Equipo de gestión' ? 'Preceptora' : 'Docente Uno',
+    role: rol,
+  }
+  const tutorias = tutoriasIniciales()
+  const anios = aniosIniciales()
+  const materias = materiasIniciales()
+  const estudiantes = estudiantesIniciales()
 
-  await page.getByRole('link', { name: 'Biblioteca', exact: true }).click()
-  await page.getByRole('link', { name: 'Registro de Asistencias' }).click()
-  await expect(
-    page.getByRole('heading', { name: 'Registro de asistencias' }),
-  ).toBeVisible()
-  await expect(page.getByText('Ausente', { exact: true })).toBeVisible()
-  await expect(page.getByText('Pendiente', { exact: true })).toBeVisible()
+  await page.route('**/*', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const method = request.method()
+    if (
+      !url.pathname.includes('/auth/v1/') &&
+      !url.pathname.includes('/rest/v1/')
+    ) {
+      await route.continue()
+      return
+    }
 
-  await page.getByRole('link', { name: 'Biblioteca', exact: true }).click()
-  await page.getByRole('link', { name: /Observaciones/ }).click()
-  await expect(page.getByText('Mateo González', { exact: true })).toBeVisible()
-  await page
-    .getByRole('button', { name: 'Agregar observación de Mateo González' })
-    .click()
-  await page
-    .getByLabel('Observaciones que viste', { exact: true })
-    .fill('Se mostró atento durante la tutoría.')
-  await page
-    .getByRole('button', { name: 'Guardar observación', exact: true })
-    .click()
-  await expect(page.getByRole('status')).toContainText('guardada')
-  await expect(
-    page.getByRole('button', { name: 'Editar observación de Mateo González' }),
-  ).toBeVisible()
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const [guardada] = JSON.parse(
-          localStorage.getItem('gestion-observaciones:cuenta-demo') || '[]',
+    if (url.pathname.endsWith('/auth/v1/signup')) {
+      expect(url.searchParams.get('redirect_to')).toBe(new URL(page.url()).origin)
+      const payload = request.postDataJSON()
+      expect(payload.data.rol).toBe(rol)
+      await route.fulfill({
+        json: {
+          user: {
+            id: userId,
+            email: payload.email,
+            user_metadata: payload.data || {},
+            app_metadata: { provider: 'email', providers: ['email'] },
+            aud: 'authenticated',
+            created_at: '2026-01-01T00:00:00.000Z',
+          },
+          session: null,
+        },
+      })
+      return
+    }
+
+    if (url.pathname.endsWith('/auth/v1/token')) {
+      const payload = request.postDataJSON()
+      await route.fulfill({
+        json: {
+          access_token: 'test-access-token',
+          refresh_token: 'test-refresh-token',
+          token_type: 'bearer',
+          expires_in: 3600,
+          user: {
+            id: userId,
+            email: payload.email,
+            user_metadata: { nombre: profile.full_name },
+            app_metadata: { provider: 'email', providers: ['email'] },
+            aud: 'authenticated',
+            created_at: '2026-01-01T00:00:00.000Z',
+          },
+        },
+      })
+      return
+    }
+
+    if (url.pathname.endsWith('/auth/v1/logout')) {
+      await route.fulfill({ status: 204, body: '' })
+      return
+    }
+
+    if (url.pathname.endsWith('/rest/v1/profiles')) {
+      if (method === 'PATCH') {
+        profile.full_name = request.postDataJSON().full_name
+      }
+      await route.fulfill({ json: profile })
+      return
+    }
+
+    if (url.pathname.endsWith('/rest/v1/school_years')) {
+      await route.fulfill({ json: anios })
+      return
+    }
+
+    if (url.pathname.endsWith('/rest/v1/school_subjects')) {
+      const yearFilter = url.searchParams.get('school_year_id')?.replace('eq.', '')
+      if (method === 'GET') {
+        const resultado = materias.filter((materia) =>
+          (!yearFilter || String(materia.school_year_id) === yearFilter) &&
+          (url.searchParams.get('is_active') !== 'eq.true' || materia.is_active),
         )
-        return guardada?.tutoria_id
-      }),
-    )
-    .toBe('pasada')
+        await route.fulfill({ json: resultado })
+        return
+      }
+      if (method === 'POST') {
+        const registro = {
+          ...request.postDataJSON(),
+          id: 'a0000099-0000-4000-8000-000000000099',
+          is_active: true,
+        }
+        materias.push(registro)
+        await route.fulfill({ json: registro })
+        return
+      }
+      const id = url.searchParams.get('id')?.replace('eq.', '')
+      const registro = materias.find((materia) => materia.id === id)
+      if (method === 'PATCH') {
+        Object.assign(registro, request.postDataJSON())
+        await route.fulfill({ json: registro })
+        return
+      }
+      if (method === 'DELETE') {
+        materias.splice(materias.indexOf(registro), 1)
+        await route.fulfill({ status: 204, body: '' })
+        return
+      }
+    }
+
+    if (url.pathname.endsWith('/rest/v1/school_students')) {
+      const yearFilter = url.searchParams.get('school_year_id')?.replace('eq.', '')
+      if (method === 'GET') {
+        const resultado = estudiantes.filter((estudiante) =>
+          (!yearFilter || String(estudiante.school_year_id) === yearFilter) &&
+          (url.searchParams.get('is_active') !== 'eq.true' || estudiante.is_active),
+        )
+        await route.fulfill({ json: resultado })
+        return
+      }
+      if (method === 'POST') {
+        const registro = {
+          ...request.postDataJSON(),
+          id: 'b0000099-0000-4000-8000-000000000099',
+          is_active: true,
+        }
+        estudiantes.push(registro)
+        await route.fulfill({ json: registro })
+        return
+      }
+      const id = url.searchParams.get('id')?.replace('eq.', '')
+      const registro = estudiantes.find((estudiante) => estudiante.id === id)
+      if (method === 'PATCH') {
+        Object.assign(registro, request.postDataJSON())
+        await route.fulfill({ json: registro })
+        return
+      }
+      if (method === 'DELETE') {
+        if (tutorias.some((tutoria) => tutoria.estudiante === registro.full_name)) {
+          await route.fulfill({
+            status: 409,
+            json: {
+              code: '23503',
+              message: 'El estudiante está vinculado a tutorías históricas.',
+            },
+          })
+          return
+        }
+        estudiantes.splice(estudiantes.indexOf(registro), 1)
+        await route.fulfill({ status: 204, body: '' })
+        return
+      }
+    }
+
+    if (url.pathname.endsWith('/rest/v1/tutorias')) {
+      if (method === 'GET') {
+        const propias = rol === 'Equipo de gestión'
+          ? tutorias
+          : tutorias.filter((tutoria) => tutoria.created_by === userId)
+        await route.fulfill({ json: propias })
+        return
+      }
+      if (method === 'PATCH') {
+        const id = url.searchParams.get('id')?.replace('eq.', '')
+        const registro = tutorias.find((tutoria) => tutoria.id === id)
+        Object.assign(registro, request.postDataJSON())
+        await route.fulfill({ json: registro })
+        return
+      }
+      if (method === 'POST') {
+        const registro = {
+          ...request.postDataJSON(),
+          id: '66666666-6666-4666-8666-666666666666',
+        }
+        tutorias.push(registro)
+        await route.fulfill({ json: registro })
+        return
+      }
+    }
+
+    await route.fulfill({ status: 404, json: { message: 'Unexpected mock request' } })
+  })
+}
+
+async function iniciarSesion(page, correo = 'usuario@example.com') {
+  await page.goto('/')
+  await page.getByLabel('Correo electrónico').fill(correo)
+  await page.getByLabel('Contraseña', { exact: true }).fill('Prueba123!')
+  await page.getByRole('button', { name: 'ACCEDER', exact: true }).click()
+}
+
+test('el alta pública crea docentes y autentica contra Supabase', async ({ page }) => {
+  await mockSupabase(page, 'Docente')
+  const errores = []
+  page.on('pageerror', (error) => errores.push(error.message))
+  await page.goto('/#registro')
+  await page.getByLabel('Nombre y apellido').fill('Docente Uno')
+  await page.getByLabel('Correo electrónico', { exact: true }).fill('docente@example.com')
+  await page.getByLabel('Contraseña', { exact: true }).fill('Prueba123!')
+  await page.getByLabel('Confirmar contraseña', { exact: true }).fill('Prueba123!')
+  await page.getByRole('button', { name: 'Registrarme', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'INICIO DE SESIÓN' })).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('Cuenta creada')
+  await page.getByLabel('Correo electrónico').fill('docente@example.com')
+  await page.getByLabel('Contraseña', { exact: true }).fill('Prueba123!')
+  await page.getByRole('button', { name: 'ACCEDER', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Mis Tutorías' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Asistencias', exact: true })).toHaveCount(0)
+  await page.getByLabel('1° año', { exact: true }).check()
+  await page.getByLabel('Matemática', { exact: true }).check()
+  await page.getByRole('button', { name: 'Confirmar cursos y materias' }).click()
+  await page.getByRole('link', { name: 'Biblioteca', exact: true }).click()
+  await page.getByRole('link', { name: 'Mis tutorías', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Mateo González' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Camila Martínez' })).toHaveCount(0)
+  expect(errores).toEqual([])
 })
 
-test('el perfil guarda datos y foto de forma local sin permitir cambiar rol o correo', async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
+test('el alta permite elegir gestión y muestra el panel institucional al ingresar', async ({ page }) => {
+  await mockSupabase(page, 'Equipo de gestión')
+  await page.goto('/#registro')
+  await page.getByLabel('Nombre y apellido').fill('Preceptora')
+  await page.getByLabel('Rol').selectOption('Equipo de gestión')
+  await page.getByLabel('Correo electrónico', { exact: true }).fill('gestion@example.com')
+  await page.getByLabel('Contraseña', { exact: true }).fill('Prueba123!')
+  await page.getByLabel('Confirmar contraseña', { exact: true }).fill('Prueba123!')
+  await page.getByRole('button', { name: 'Registrarme', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'INICIO DE SESIÓN' })).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('Cuenta creada')
+  await page.getByLabel('Correo electrónico').fill('gestion@example.com')
+  await page.getByLabel('Contraseña', { exact: true }).fill('Prueba123!')
+  await page.getByRole('button', { name: 'ACCEDER', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Equipo de gestión' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Historial institucional' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'CrearTutoria' })).toHaveCount(0)
+})
+
+test('el demo de gestión muestra ejemplos sin iniciar sesión ni consultar la base', async ({ page }) => {
+  await page.goto('/#demo-gestion')
+  await expect(page.getByRole('heading', { name: 'Equipo de gestión' })).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('Todos los nombres y registros que aparecen acá son ficticios')
+  await expect(page.getByRole('heading', { name: 'Últimas convocatorias' })).toBeVisible()
+  await expect(page.getByText('Mateo González', { exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Abrir registro de asistencias' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Volver al inicio de sesión' }).click()
+  await expect(page.getByRole('heading', { name: 'INICIO DE SESIÓN' })).toBeVisible()
+})
+
+test('gestión consulta el historial institucional completo y filtra estudiantes', async ({ page }) => {
+  await mockSupabase(page, 'Equipo de gestión')
+  await iniciarSesion(page)
+  await expect(page.getByRole('heading', { name: 'Equipo de gestión' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Elegí tus cursos y materias' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '1° año', exact: true })).toBeVisible()
+  await expect(page.getByText('2', { exact: true })).toHaveCount(2)
+  await page.screenshot({
+    path: `test-results/panel-gestion-${page.viewportSize().width}.png`,
+    fullPage: true,
+  })
+  await expect(page.getByRole('link', { name: 'CrearTutoria' })).toHaveCount(0)
+  await page.evaluate(() => { window.location.hash = 'CrearTutoria' })
+  await expect(page.getByRole('heading', { name: 'Registro de asistencias' })).toBeVisible()
+  await page.getByRole('link', { name: 'Historial institucional' }).click()
+  await expect(page.getByRole('heading', { name: 'Historial de tutorías' })).toBeVisible()
+  await expect(page.getByText('Convocó: Docente Dos')).toBeVisible()
+  await expect(page.getByText('Ver padrón completo (15)')).toBeVisible()
+  await page.getByText('Ver padrón completo (15)').click()
+  await page.getByRole('button', { name: 'Camila Martínez · Segundo año' }).click()
+  await expect(page.getByLabel('Filtrar por curso')).toHaveValue('Segundo año')
+  await expect(page.getByRole('heading', { name: 'Camila Martínez' })).toBeVisible()
+  await page.getByRole('button', { name: 'Limpiar filtros' }).click()
+  await page.screenshot({
+    path: `test-results/historial-gestion-${page.viewportSize().width}.png`,
+    fullPage: true,
+  })
+  await page.getByLabel('Buscar estudiante', { exact: true }).fill('Camila')
+  await expect(page.getByRole('heading', { name: 'Camila Martínez' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Mateo González' })).toHaveCount(0)
+  await expect(page.getByText('Mostrando 1 resultado')).toBeVisible()
+  await page.getByRole('button', { name: 'Limpiar filtros' }).click()
+  await expect(page.getByRole('heading', { name: 'Mateo González' })).toBeVisible()
+})
+
+test('gestión administra el padrón con confirmaciones antes de modificar y eliminar', async ({ page }) => {
+  await mockSupabase(page, 'Equipo de gestión')
+  await iniciarSesion(page)
+  await page.getByRole('link', { name: 'Datos de la escuela' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Datos de la escuela' })).toBeVisible()
+  await expect(page.getByText('Mateo González', { exact: true })).toBeVisible()
+  const estudianteHistorico = page.locator('.fila-catalogo').filter({ hasText: 'Mateo González' })
+  page.once('dialog', (dialog) => dialog.accept())
+  await estudianteHistorico.getByRole('button', { name: 'Eliminar' }).click()
+  await expect(page.getByRole('alert')).toContainText('No se puede eliminar porque figura en tutorías')
+
+  await page.getByLabel('Nuevo estudiante').fill('Lucía de prueba')
+  await page.getByRole('button', { name: 'Agregar', exact: true }).click()
+  await expect(page.getByText('Lucía de prueba', { exact: true })).toBeVisible()
+
+  const estudiante = page.locator('.fila-catalogo').filter({ hasText: 'Lucía de prueba' })
+  await estudiante.getByRole('button', { name: 'Editar' }).click()
+  await page.getByLabel('Editar estudiante').fill('Lucía actualizada')
+  let avisoModificacion = ''
+  page.once('dialog', async (dialog) => {
+    avisoModificacion = dialog.message()
+    await dialog.accept()
+  })
+  await page.getByRole('button', { name: 'Guardar cambios' }).click()
+  expect(avisoModificacion).toContain('Lucía actualizada')
+  await expect(page.getByText('Lucía actualizada', { exact: true })).toBeVisible()
+
+  const estudianteEditado = page.locator('.fila-catalogo').filter({ hasText: 'Lucía actualizada' })
+  page.once('dialog', (dialog) => dialog.accept())
+  await estudianteEditado.getByRole('button', { name: 'Dar de baja' }).click()
+  await expect(estudianteEditado.getByText('Inactivo')).toBeVisible()
+
+  page.once('dialog', (dialog) => dialog.accept())
+  await estudianteEditado.getByRole('button', { name: 'Eliminar' }).click()
+  await expect(page.getByText('Lucía actualizada', { exact: true })).toHaveCount(0)
+})
+
+test('docentes confirman sus años y materias y confirman antes de quitar un año', async ({ page }) => {
+  await mockSupabase(page, 'Docente')
+  await iniciarSesion(page)
+
+  await expect(page.getByRole('heading', { name: 'Elegí tus cursos y materias' })).toBeVisible()
+  await page.getByLabel('1° año', { exact: true }).check()
+  await expect(page.getByRole('heading', { name: 'Materias de 1° año' })).toBeVisible()
+  await expect(page.getByLabel('Pensamiento computacional', { exact: true })).toBeVisible()
+  await page.getByLabel('Matemática', { exact: true }).check()
+  await page.getByLabel('4° año', { exact: true }).check()
+  await expect(page.getByLabel('Bases de datos', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Confirmar cursos y materias' }).click()
+
+  await expect(page.getByRole('button', { name: '1° año', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '4° año', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Modificar cursos y materias' }).click()
+  await page.getByLabel('1° año', { exact: true }).uncheck()
+
+  let mensajeConfirmacion = ''
+  page.once('dialog', async (dialog) => {
+    mensajeConfirmacion = dialog.message()
+    await dialog.dismiss()
+  })
+  await page.getByRole('button', { name: 'Confirmar cursos y materias' }).click()
+  expect(mensajeConfirmacion).toContain('1° año')
+  await page.getByRole('button', { name: 'Cancelar cambios' }).click()
+  await expect(page.getByRole('button', { name: '1° año', exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Modificar cursos y materias' }).click()
+  await page.getByLabel('1° año', { exact: true }).uncheck()
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: 'Confirmar cursos y materias' }).click()
+  await expect(page.getByRole('button', { name: '1° año', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '4° año', exact: true })).toBeVisible()
+})
+
+test('docente selecciona curso antes del estudiante y ve solo sus materias', async ({ page }) => {
+  await page.addInitScript((userId) => {
     localStorage.setItem(
-      'gestion-cursos:cuenta-demo',
+      `gestion-cursos:${userId}`,
       JSON.stringify([
         {
           id: 1,
           nombre: 'Primer año',
-          materias: [{ id: 1, nombre: 'Lengua' }],
+          materias: [
+            { id: 1, nombre: 'Matemática', color: '#b9d9c5' },
+            { id: 2, nombre: 'Pensamiento computacional', color: '#f0dfa5' },
+          ],
+        },
+        {
+          id: 4,
+          nombre: 'Cuarto año',
+          materias: [{ id: 1, nombre: 'Bases de datos', color: '#b9d9c5' }],
         },
       ]),
     )
-  })
-  await page.goto('/')
-  await page.getByLabel('Nombre de la cuenta o correo').fill('Giovana')
-  await page.getByLabel('Contraseña', { exact: true }).fill('1234')
-  await page.getByRole('button', { name: 'ACCEDER', exact: true }).click()
-  await page.getByRole('link', { name: 'Perfil de usuario' }).click()
+  }, docenteId)
+  await mockSupabase(page, 'Docente')
+  await iniciarSesion(page)
+  await expect(page.getByRole('heading', { name: 'Mis Tutorías' })).toBeVisible()
+  await page.goto('/#CrearTutoria')
 
-  await expect(
-    page.getByRole('heading', { name: 'Información personal' }),
-  ).toBeVisible()
-  await expect(page.getByText('Equipo de gestión', { exact: true })).toBeVisible()
-  await expect(page.getByText('Primer año', { exact: true })).toBeVisible()
-  await expect(page.getByText('Lengua', { exact: true })).toBeVisible()
-  await expect(page.getByLabel('Correo electrónico')).toHaveAttribute('readonly', '')
-  await expect(page.locator('#perfil-cargo')).toHaveAttribute('readonly', '')
+  const campos = page.locator('.formulario-cita .campo')
+  await expect(campos.nth(0).locator('label')).toHaveText('Curso')
+  await expect(campos.nth(1).locator('label')).toHaveText('Estudiante')
 
-  const png = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR4nGGP4z8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
-    'base64',
-  )
-  await page.locator('input[aria-label="Elegir foto de perfil"]').setInputFiles({
-    name: 'archivo.svg',
-    mimeType: 'image/svg+xml',
-    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>'),
-  })
-  await expect(page.getByRole('alert')).toContainText('No se admiten archivos SVG')
-  await page.locator('input[aria-label="Elegir foto de perfil"]').setInputFiles({
-    name: 'foto.png',
-    mimeType: 'image/png',
-    buffer: png,
-  })
-  await expect(page.getByRole('img', { name: 'Foto de perfil' })).toBeVisible()
-  await page
-    .getByLabel('Nombre y apellido', { exact: true })
-    .fill('Giovana Paz')
-  await page
-    .getByLabel('Número de teléfono', { exact: true })
-    .fill('+54 9 351 123 4567')
-  await page.getByRole('button', { name: 'Guardar cambios' }).click()
-  await expect(page.getByRole('status')).toContainText('guardaron')
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const perfil = JSON.parse(
-          localStorage.getItem('gestion-perfil:cuenta-demo') || '{}',
-        )
-        return [
-          perfil.nombre,
-          perfil.telefono,
-          perfil.foto?.startsWith('data:image/jpeg;base64,'),
-        ]
-      }),
-    )
-    .toEqual(['Giovana Paz', '+54 9 351 123 4567', true])
+  const curso = page.getByLabel('Curso', { exact: true })
+  const estudiante = page.getByLabel('Estudiante', { exact: true })
+  const asignatura = page.getByLabel('Asignatura', { exact: true })
+  await expect(estudiante).toBeDisabled()
+  await curso.selectOption('Primer año')
+  await expect(estudiante.locator('option')).toHaveText([
+    'Seleccionar estudiante',
+    'Mateo González',
+    'Valentina Rodríguez',
+    'Santiago Fernández',
+  ])
+  await expect(asignatura.locator('option')).toHaveText([
+    'Agregá o seleccioná una materia en el inicio',
+    'Matemática',
+    'Pensamiento computacional',
+  ])
 
-  await page.goto('/')
-  await page.getByLabel('Nombre de la cuenta o correo').fill('Giovana')
-  await page.getByLabel('Contraseña', { exact: true }).fill('1234')
-  await page.getByRole('button', { name: 'ACCEDER', exact: true }).click()
-  await page.getByRole('link', { name: 'Perfil de usuario' }).click()
-  await expect(page.getByLabel('Nombre y apellido')).toHaveValue('Giovana Paz')
-  await expect(page.getByLabel('Número de teléfono')).toHaveValue(
-    '+54 9 351 123 4567',
-  )
+  await estudiante.selectOption('Mateo González')
+  await curso.selectOption('Cuarto año')
+  await expect(estudiante).toHaveValue('')
+  await expect(estudiante.locator('option')).toHaveText([
+    'Seleccionar estudiante',
+    'Julieta Castro',
+    'Franco Medina',
+  ])
+  await expect(asignatura.locator('option')).toHaveText([
+    'Agregá o seleccioná una materia en el inicio',
+    'Bases de datos',
+  ])
+
+  await page.evaluate(() => { window.location.hash = 'catalogo' })
+  await expect(page.getByRole('heading', { name: 'Mis Tutorías' })).toBeVisible()
+})
+
+test('gestión registra asistencias sobre las tutorías compartidas', async ({ page }) => {
+  await mockSupabase(page, 'Equipo de gestión')
+  await iniciarSesion(page)
+  await page.getByRole('link', { name: 'Asistencias', exact: true }).click()
+  await expect(page.getByText('Convocó: Docente Dos')).toBeVisible()
+  await page.getByRole('button', { name: 'Registrar asistencia', exact: true }).click()
+  await page.getByLabel('Resultado').selectOption('presente')
+  await page.getByRole('button', { name: 'Guardar', exact: true }).click()
+  await expect(page.locator('.chip-asistencia').filter({ hasText: 'Presente' })).toHaveCount(1)
 })

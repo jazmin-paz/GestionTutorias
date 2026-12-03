@@ -1,40 +1,86 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onActivated, ref, watch } from 'vue'
 import BarraLateral from '../components/BarraLateral.vue'
 import PieBiblioteca from '../components/PieBiblioteca.vue'
-import { cargarTutorias, escucharTutorias } from '../lib/datosLocales'
+import {
+  guardarTutoria,
+  listarAnios,
+  listarEstudiantes,
+  listarTutorias,
+} from '../lib/supabase'
 
 const props = defineProps({
   sesion: { type: Object, default: null },
 })
 
-const usuarioId = computed(() => props.sesion?.user?.id || 'cuenta-demo')
+const usuarioId = computed(() => props.sesion?.user?.id || '')
 const tutorias = ref([])
+const anios = ref([])
+const estudiantesPadron = ref([])
 const error = ref('')
+const cargando = ref(false)
+const estudianteFiltro = ref('')
+const cursoFiltro = ref('')
+const estadoFiltro = ref('')
+const docenteFiltro = ref('')
+const editandoId = ref('')
+const estadoEditado = ref('pendiente')
+const motivoEditado = ref('')
 
-function cargarDatos() {
+async function cargarDatos() {
+  if (!usuarioId.value) return
+  cargando.value = true
   try {
-    tutorias.value = cargarTutorias(usuarioId.value)
+    const [registros, listaAnios, estudiantes] = await Promise.all([
+      listarTutorias(usuarioId.value, 'Equipo de gestión'),
+      listarAnios(),
+      listarEstudiantes(null, true),
+    ])
+    tutorias.value = registros
+    anios.value = listaAnios
+    estudiantesPadron.value = estudiantes
     error.value = ''
   } catch (causa) {
-    error.value = `No se pudieron cargar las asistencias: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
+    error.value = `No se pudieron cargar las asistencias compartidas: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
+  } finally {
+    cargando.value = false
   }
 }
 
 watch(usuarioId, cargarDatos, { immediate: true })
+onActivated(cargarDatos)
 
-let dejarDeEscuchar
-onMounted(() => {
-  dejarDeEscuchar = escucharTutorias(usuarioId.value, cargarDatos)
-})
-onUnmounted(() => dejarDeEscuchar?.())
-
+const cursos = computed(() =>
+  anios.value.length
+    ? anios.value.map((anio) => anio.name)
+    : [...new Set(tutorias.value.map((tutoria) => tutoria.curso).filter(Boolean))].sort(),
+)
+const estudiantesVisibles = computed(() =>
+  estudiantesPadron.value.filter((estudiante) => {
+    if (!cursoFiltro.value) return true
+    return anios.value.find((anio) => anio.name === cursoFiltro.value)?.id === estudiante.school_year_id
+  }),
+)
+const sugerenciasEstudiante = computed(() =>
+  estudiantesVisibles.value.map((estudiante) => estudiante.full_name),
+)
+const docentes = computed(() =>
+  [...new Set(tutorias.value.map((tutoria) => tutoria.profesor).filter(Boolean))].sort(),
+)
 const asistencias = computed(() =>
-  [...tutorias.value].sort(
+  tutorias.value
+    .filter((tutoria) =>
+      (!estudianteFiltro.value ||
+        tutoria.estudiante.toLocaleLowerCase().includes(estudianteFiltro.value.toLocaleLowerCase())) &&
+      (!cursoFiltro.value || tutoria.curso === cursoFiltro.value) &&
+      (!estadoFiltro.value || tutoria.asistencia_estado === estadoFiltro.value) &&
+      (!docenteFiltro.value || tutoria.profesor === docenteFiltro.value),
+    )
+    .sort(
     (a, b) =>
       new Date(`${b.fecha_tutoria}T${b.hora_tutoria}`).getTime() -
       new Date(`${a.fecha_tutoria}T${a.hora_tutoria}`).getTime(),
-  ),
+    ),
 )
 
 const conteo = computed(() =>
@@ -53,6 +99,10 @@ function fechaLegible(tutoria) {
   return `${fecha.toLocaleDateString('es-AR', { day: 'numeric', month: 'long', year: 'numeric' })} · ${tutoria.hora_tutoria.slice(0, 5)}`
 }
 
+function puedeRegistrarAsistencia(tutoria) {
+  return new Date(`${tutoria.fecha_tutoria}T${tutoria.hora_tutoria}`).getTime() <= Date.now()
+}
+
 function nombreEstado(estado) {
   return {
     pendiente: 'Pendiente',
@@ -61,18 +111,57 @@ function nombreEstado(estado) {
     justificada: 'Justificada',
   }[estado] || 'Pendiente'
 }
+
+function editarAsistencia(tutoria) {
+  editandoId.value = tutoria.id
+  estadoEditado.value = tutoria.asistencia_estado || 'pendiente'
+  motivoEditado.value = tutoria.motivo_inasistencia || ''
+  error.value = ''
+}
+
+async function guardarAsistencia(tutoria) {
+  if (!puedeRegistrarAsistencia(tutoria)) {
+    error.value = 'La asistencia se registra después de la fecha y hora de la tutoría.'
+    return
+  }
+  if (['ausente', 'justificada'].includes(estadoEditado.value) && !motivoEditado.value.trim()) {
+    error.value = 'Indicá el motivo de la inasistencia o su justificación.'
+    return
+  }
+  try {
+    const actualizada = await guardarTutoria({
+      ...tutoria,
+      asistencia_estado: estadoEditado.value,
+      motivo_inasistencia: ['ausente', 'justificada'].includes(estadoEditado.value)
+        ? motivoEditado.value.trim()
+        : '',
+    })
+    tutorias.value = tutorias.value.map((item) =>
+      item.id === actualizada.id ? actualizada : item,
+    )
+    editandoId.value = ''
+    error.value = ''
+  } catch (causa) {
+    error.value = `No se pudo guardar la asistencia: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
+  }
+}
 </script>
 
 <template>
-  <BarraLateral />
+  <BarraLateral rol="Equipo de gestión" />
   <main class="pagina-asistencias">
     <header class="encabezado-asistencias">
       <div>
         <p class="sobretitulo">BIBLIOTECA · SEGUIMIENTO</p>
         <h1>Registro de asistencias</h1>
-        <p>Revisá el resultado de cada tutoría programada.</p>
+        <p>Consultá y registrá la asistencia de las tutorías convocadas por todos los docentes.</p>
       </div>
-      <a class="accion-asistencias" href="#CrearTutoria">Administrar tutorías</a>
+      <div class="acciones-encabezado">
+        <button class="accion-asistencias boton-actualizar" type="button" @click="cargarDatos">
+          Actualizar registros
+        </button>
+        <a class="accion-asistencias" href="#historial">Ver historial</a>
+      </div>
     </header>
 
     <section class="resumen-asistencias" aria-label="Resumen de asistencias">
@@ -83,11 +172,53 @@ function nombreEstado(estado) {
     </section>
 
     <section class="panel-asistencias">
+      <div class="filtros-asistencias">
+        <label>Curso<select v-model="cursoFiltro"><option value="">Todos los cursos</option><option v-for="curso in cursos" :key="curso" :value="curso">{{ curso }}</option></select></label>
+        <div class="busqueda-estudiante-asistencia">
+          <label>
+            Estudiante
+            <input
+              v-model="estudianteFiltro"
+              type="search"
+              aria-label="Buscar estudiante"
+              placeholder="Escribí y seleccioná un estudiante"
+              list="padron-estudiantes-asistencias"
+            />
+            <datalist id="padron-estudiantes-asistencias">
+              <option
+                v-for="(nombre, indice) in sugerenciasEstudiante"
+                :key="`${nombre}-${indice}`"
+                :value="nombre"
+              />
+            </datalist>
+          </label>
+          <details class="padron-estudiantes-asistencia">
+            <summary>Ver padrón completo ({{ estudiantesVisibles.length }})</summary>
+            <div class="lista-padron-asistencias">
+              <button
+                v-for="estudiante in estudiantesVisibles"
+                :key="estudiante.id"
+                type="button"
+                @click="
+                  cursoFiltro = anios.find((anio) => anio.id === estudiante.school_year_id)?.name || '';
+                  estudianteFiltro = estudiante.full_name
+                "
+              >
+                {{ estudiante.full_name }} ·
+                {{ anios.find((anio) => anio.id === estudiante.school_year_id)?.name }}
+              </button>
+            </div>
+          </details>
+        </div>
+        <label>Estado<select v-model="estadoFiltro"><option value="">Todos los estados</option><option value="pendiente">Pendiente</option><option value="presente">Presente</option><option value="ausente">Ausente</option><option value="justificada">Justificada</option></select></label>
+        <label>Docente<select v-model="docenteFiltro"><option value="">Todos los docentes</option><option v-for="docente in docentes" :key="docente" :value="docente">{{ docente }}</option></select></label>
+      </div>
       <p v-if="error" class="mensaje-asistencias error-asistencias" role="alert">
         {{ error }}
       </p>
+      <p v-else-if="cargando" class="vacio-asistencias">Cargando registros…</p>
       <p v-else-if="asistencias.length === 0" class="vacio-asistencias">
-        Todavía no hay tutorías. Las que programes aparecerán en este registro.
+        No hay convocatorias que coincidan con los filtros seleccionados.
       </p>
       <div v-else class="lista-asistencias">
         <article
@@ -98,6 +229,7 @@ function nombreEstado(estado) {
           <div class="detalle-asistencia">
             <h2>{{ tutoria.estudiante }}</h2>
             <p>{{ tutoria.curso }} · {{ tutoria.asignatura }}</p>
+            <p>Convocó: {{ tutoria.profesor }}</p>
             <p class="fecha-asistencia">{{ fechaLegible(tutoria) }}</p>
           </div>
           <div class="resultado-asistencia">
@@ -111,7 +243,34 @@ function nombreEstado(estado) {
               {{ tutoria.asistencia_estado === 'justificada' ? 'Justificación' : 'Motivo' }}:
               {{ tutoria.motivo_inasistencia }}
             </small>
+            <button
+              type="button"
+              class="boton-editar-asistencia"
+              :disabled="!puedeRegistrarAsistencia(tutoria)"
+              @click="editarAsistencia(tutoria)"
+            >
+              {{
+                !puedeRegistrarAsistencia(tutoria)
+                  ? 'Disponible tras la tutoría'
+                  : tutoria.asistencia_estado === 'pendiente'
+                    ? 'Registrar asistencia'
+                    : 'Editar registro'
+              }}
+            </button>
           </div>
+          <form v-if="editandoId === tutoria.id" class="formulario-editar-asistencia" @submit.prevent="guardarAsistencia(tutoria)">
+            <label :for="`estado-asistencia-${tutoria.id}`">Resultado</label>
+            <select :id="`estado-asistencia-${tutoria.id}`" v-model="estadoEditado">
+              <option value="presente">Presente</option>
+              <option value="ausente">Ausente</option>
+              <option value="justificada">Justificada</option>
+              <option value="pendiente">Pendiente</option>
+            </select>
+            <label :for="`motivo-asistencia-${tutoria.id}`">Motivo / justificación</label>
+            <textarea :id="`motivo-asistencia-${tutoria.id}`" v-model="motivoEditado" rows="2" :required="['ausente', 'justificada'].includes(estadoEditado)"></textarea>
+            <button type="submit" class="boton-editar-asistencia">Guardar</button>
+            <button type="button" class="boton-cancelar-asistencia" @click="editandoId = ''">Cancelar</button>
+          </form>
         </article>
       </div>
     </section>
@@ -178,6 +337,18 @@ h1 {
   text-decoration: none;
 }
 
+.acciones-encabezado {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.boton-actualizar {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
 .resumen-asistencias {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -205,6 +376,77 @@ h1 {
 
 .panel-asistencias {
   padding: 24px;
+}
+
+.filtros-asistencias {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.filtros-asistencias label,
+.formulario-editar-asistencia {
+  display: grid;
+  gap: 7px;
+  color: #46564d;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.busqueda-estudiante-asistencia {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+}
+
+.padron-estudiantes-asistencia {
+  color: #56836a;
+  font-size: 11px;
+}
+
+.padron-estudiantes-asistencia summary {
+  cursor: pointer;
+}
+
+.lista-padron-asistencias {
+  display: grid;
+  max-height: 190px;
+  overflow: auto;
+  margin-top: 7px;
+  padding: 5px;
+  border: 1px solid #e3ebe5;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.lista-padron-asistencias button {
+  padding: 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #405248;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lista-padron-asistencias button:hover {
+  background: #eff7f0;
+}
+
+.filtros-asistencias select,
+.filtros-asistencias input,
+.formulario-editar-asistencia select,
+.formulario-editar-asistencia textarea {
+  min-width: 0;
+  min-height: 40px;
+  padding: 9px 10px;
+  border: 1px solid #dce6df;
+  border-radius: 9px;
+  background: #fbfdfb;
+  color: #263b30;
+  font: inherit;
 }
 
 .lista-asistencias {
@@ -246,6 +488,42 @@ h1 {
   display: grid;
   justify-items: end;
   gap: 7px;
+}
+
+.formulario-editar-asistencia {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 15px;
+  border: 1px solid #e5ece6;
+  border-radius: 12px;
+}
+
+.formulario-editar-asistencia textarea,
+.formulario-editar-asistencia label:nth-of-type(2) {
+  grid-column: 1 / -1;
+}
+
+.boton-editar-asistencia,
+.boton-cancelar-asistencia {
+  min-height: 36px;
+  padding: 8px 11px;
+  border: 0;
+  border-radius: 9px;
+  background: #34795a;
+  color: #fff;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.boton-editar-asistencia:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.boton-cancelar-asistencia {
+  background: #eef3ef;
+  color: #42584a;
 }
 
 .chip-asistencia {
@@ -303,6 +581,10 @@ h1 {
 
   .resumen-asistencias {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .filtros-asistencias {
+    grid-template-columns: 1fr;
   }
 }
 

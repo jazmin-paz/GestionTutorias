@@ -1,26 +1,8 @@
-const coloresMaterias = ['#b9d9c5', '#f0dfa5', '#edc3c8', '#bdd8e9', '#d9c5e8']
-
-export const cursosIniciales = [
-  'Primer año',
-  'Segundo año',
-  'Tercer año',
-].map((nombre, indice) => ({
-  id: indice + 1,
-  nombre,
-  materias: [],
-}))
-
-export const estudiantesPorCurso = {
-  'Primer año': ['Mateo González', 'Valentina Rodríguez', 'Santiago Fernández'],
-  'Segundo año': ['Camila Martínez', 'Tomás López', 'Martina Sánchez'],
-  'Tercer año': ['Lucas Romero', 'Agustina Torres', 'Benjamín Herrera'],
-  'Cuarto año': ['Julieta Castro', 'Franco Medina'],
-  'Quinto año': ['Sofía Navarro', 'Juan Cruz Molina'],
-  'Sexto año': ['Emilia Vargas', 'Nicolás Pereyra'],
-}
+export const cursosIniciales = []
 
 function storageKey(tipo, usuarioId) {
-  return `gestion-${tipo}:${usuarioId || 'cuenta-demo'}`
+  if (!usuarioId) throw new Error('Iniciá sesión para acceder a los datos de tu cuenta.')
+  return `gestion-${tipo}:${usuarioId}`
 }
 
 function eventoDato(tipo, usuarioId) {
@@ -45,11 +27,7 @@ function guardarLista(tipo, usuarioId, valor) {
 }
 
 export function cargarCursos(usuarioId) {
-  return cargarLista(
-    'cursos',
-    usuarioId,
-    cursosIniciales.map((curso) => ({ ...curso, materias: [] })),
-  )
+  return cargarLista('cursos', usuarioId, cursosIniciales)
 }
 
 export function guardarCursos(usuarioId, cursos) {
@@ -126,8 +104,4 @@ function escuchar(tipo, usuarioId, callback) {
     window.removeEventListener(evento, callback)
     window.removeEventListener('storage', cambioEntrePestanas)
   }
-}
-
-export function coloresDeMateria() {
-  return coloresMaterias
 }

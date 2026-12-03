@@ -1,20 +1,19 @@
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, reactive, ref, watch } from 'vue'
 import BarraLateral from '../components/BarraLateral.vue'
 import PieBiblioteca from '../components/PieBiblioteca.vue'
 import {
   cargarObservaciones,
-  cargarTutorias,
-  escucharObservaciones,
-  escucharTutorias,
   guardarObservaciones,
 } from '../lib/datosLocales'
+import { guardarTutoria as guardarTutoriaEnBase, listarTutorias } from '../lib/supabase'
 
 const props = defineProps({
   sesion: { type: Object, default: null },
 })
 
-const usuarioId = computed(() => props.sesion?.user?.id || 'cuenta-demo')
+const usuarioId = computed(() => props.sesion?.user?.id || '')
+const rol = computed(() => props.sesion?.user?.user_metadata?.rol || 'Docente')
 const seccionActiva = ref('tutorias')
 const mensaje = ref('')
 const error = ref('')
@@ -46,10 +45,15 @@ const tutoriaSeleccionada = computed(
     null,
 )
 
-function cargarDatos() {
+async function cargarDatos() {
+  if (!usuarioId.value) return
   try {
-    tutorias.value = cargarTutorias(usuarioId.value)
-    observaciones.value = cargarObservaciones(usuarioId.value)
+    const [registrosTutorias, registrosLocales] = await Promise.all([
+      listarTutorias(usuarioId.value, rol.value),
+      Promise.resolve(cargarObservaciones(usuarioId.value)),
+    ])
+    tutorias.value = registrosTutorias
+    observaciones.value = registrosLocales
     error.value = ''
   } catch (causa) {
     error.value = `No se pudieron cargar los datos: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
@@ -57,20 +61,7 @@ function cargarDatos() {
 }
 
 watch(usuarioId, cargarDatos, { immediate: true })
-
-let dejarDeEscucharTutorias
-let dejarDeEscucharObservaciones
-onMounted(() => {
-  dejarDeEscucharTutorias = escucharTutorias(usuarioId.value, cargarDatos)
-  dejarDeEscucharObservaciones = escucharObservaciones(
-    usuarioId.value,
-    cargarDatos,
-  )
-})
-onUnmounted(() => {
-  dejarDeEscucharTutorias?.()
-  dejarDeEscucharObservaciones?.()
-})
+onActivated(cargarDatos)
 
 function fechaActual() {
   const fecha = new Date()
@@ -104,6 +95,14 @@ function fechaLegible(tutoria) {
 }
 
 function observacionDeTutoria(tutoriaId) {
+  const tutoria = tutorias.value.find((item) => item.id === tutoriaId)
+  if (tutoria?.observacion_docente) {
+    return {
+      tutoria_id: tutoriaId,
+      contenidos: tutoria.contenidos,
+      motivos: tutoria.observacion_docente,
+    }
+  }
   return observaciones.value.find(
     (observacion) => observacion.tutoria_id === tutoriaId,
   )
@@ -120,7 +119,7 @@ function seleccionarTutoria(tutoria) {
   error.value = ''
 }
 
-function guardarObservacionTutoria() {
+async function guardarObservacionTutoria() {
   const tutoria = tutoriaSeleccionada.value
   if (!tutoria || !ocurrio(tutoria)) {
     error.value = 'Seleccioná una tutoría realizada para agregar observaciones.'
@@ -132,32 +131,21 @@ function guardarObservacionTutoria() {
     return
   }
 
-  const ahora = new Date().toISOString()
-  const existente = observacionDeTutoria(tutoria.id)
-  const registro = {
-    ...(existente || {}),
-    id:
-      existente?.id ||
-      `observacion-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    tipo: 'tutoria',
-    tutoria_id: tutoria.id,
-    fecha: tutoria.fecha_tutoria,
-    curso: tutoria.curso,
-    asignatura: tutoria.asignatura,
-    estudiante: tutoria.estudiante,
-    contenidos: fichaTutoria.contenidos.trim(),
-    motivos: fichaTutoria.observacion.trim(),
-    creada_en: existente?.creada_en || ahora,
-    actualizada_en: ahora,
+  try {
+    const actualizado = await guardarTutoriaEnBase({
+      ...tutoria,
+      contenidos: fichaTutoria.contenidos.trim(),
+      observacion_docente: fichaTutoria.observacion.trim(),
+    })
+    tutorias.value = tutorias.value.map((item) =>
+      item.id === actualizado.id ? actualizado : item,
+    )
+    mensaje.value = 'Observación de tutoría guardada en el registro compartido.'
+    error.value = ''
+  } catch (causa) {
+    error.value = `No se pudo guardar la observación: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
+    mensaje.value = ''
   }
-  guardarRegistros(
-    existente
-      ? observaciones.value.map((item) =>
-          item.id === existente.id ? registro : item,
-        )
-      : [...observaciones.value, registro],
-    'Observación de tutoría guardada.',
-  )
 }
 
 function editarNotaPersonal(nota) {
@@ -268,7 +256,7 @@ function imprimir() {
 </script>
 
 <template>
-  <BarraLateral />
+  <BarraLateral :rol="rol" />
 
   <main class="main-content">
     <div class="observaciones-contenedor">

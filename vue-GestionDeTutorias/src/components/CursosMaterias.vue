@@ -1,281 +1,451 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   cargarCursos,
-  coloresDeMateria,
   escucharCursos,
   guardarCursos,
 } from '../lib/datosLocales'
+import { listarAnios, listarMaterias } from '../lib/supabase'
 
 const props = defineProps({
   sesion: { type: Object, default: null },
 })
 
-const usuarioId = computed(() => props.sesion?.user?.id || 'cuenta-demo')
+const usuarioId = computed(() => props.sesion?.user?.id || '')
 const cursos = ref([])
-const cursoId = ref(1)
+const cursosBorrador = ref([])
+const aniosCatalogo = ref([])
+const materiasCatalogo = ref({})
+const cursoId = ref(null)
+const materiaSeleccionadaId = ref(null)
+const editando = ref(false)
+const error = ref('')
+const cargando = ref(false)
+
 const cursoActual = computed(() =>
   cursos.value.find((curso) => curso.id === cursoId.value),
 )
-const materiaSeleccionadaId = ref(null)
 const materiaActual = computed(
   () =>
     cursoActual.value?.materias.find(
       (materia) => materia.id === materiaSeleccionadaId.value,
     ) || null,
 )
-const mostrarCaja = ref(false)
-const nombreMateria = ref('')
-const entradaMateria = ref(null)
-const error = ref('')
-const nombresCursos = [
-  'Primer año',
-  'Segundo año',
-  'Tercer año',
-  'Cuarto año',
-  'Quinto año',
-  'Sexto año',
-]
-const colores = coloresDeMateria()
 
-function cargarDatos() {
-  try {
-    cursos.value = cargarCursos(usuarioId.value)
-    if (cursos.value.length === 0) {
-      cursos.value = [
-        { id: 1, nombre: 'Primer año', materias: [] },
-        { id: 2, nombre: 'Segundo año', materias: [] },
-        { id: 3, nombre: 'Tercer año', materias: [] },
-      ]
-    }
-    if (!cursos.value.some((curso) => curso.id === cursoId.value)) {
-      cursoId.value = cursos.value[0]?.id || 1
-    }
-  } catch (causa) {
-    error.value = `No se pudieron cargar los cursos: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
-  }
+function etiquetaAnio(id) {
+  return `${id}° año`
 }
 
-function persistirDatos(nuevosCursos) {
+function copiarCursos(lista) {
+  return lista.map((curso) => ({
+    ...curso,
+    materias: curso.materias.map((materia) => ({ ...materia })),
+  }))
+}
+
+async function cargarDatos() {
+  if (!usuarioId.value) return
+  cargando.value = true
   try {
-    guardarCursos(usuarioId.value, nuevosCursos)
-    cursos.value = nuevosCursos
+    const [guardados, anios] = await Promise.all([
+      Promise.resolve(cargarCursos(usuarioId.value)),
+      listarAnios(),
+    ])
+    const materiasPorAnio = await Promise.all(
+      anios.map((anio) => listarMaterias(anio.id)),
+    )
+    aniosCatalogo.value = anios
+    materiasCatalogo.value = Object.fromEntries(
+      anios.map((anio, indice) => [anio.id, materiasPorAnio[indice]]),
+    )
+    cursos.value = guardados
+      .map((curso) => {
+        const anio = anios.find((item) => item.id === Number(curso.id))
+        if (!anio) return null
+        const disponibles = materiasPorAnio[anios.indexOf(anio)]
+        const materiasElegidas = curso.materias
+          .map((materia) =>
+            disponibles.find(
+              (disponible) =>
+                disponible.id === materia.id || disponible.name === materia.nombre,
+            ),
+          )
+          .filter(Boolean)
+          .map((materia) => ({
+            id: materia.id,
+            nombre: materia.name,
+            color: materia.color,
+          }))
+        return { id: anio.id, nombre: anio.name, materias: materiasElegidas }
+      })
+      .filter(Boolean)
+    if (!cursos.value.some((curso) => curso.id === cursoId.value)) {
+      cursoId.value = cursos.value[0]?.id ?? null
+    }
+    cursosBorrador.value = copiarCursos(cursos.value)
+    editando.value = cursos.value.length === 0
     error.value = ''
-    return true
   } catch (causa) {
-    error.value = `No se pudieron guardar los cursos: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
-    return false
+    error.value = `No se pudieron cargar los datos escolares compartidos: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
+  } finally {
+    cargando.value = false
   }
 }
 
 watch(usuarioId, cargarDatos, { immediate: true })
+let primeraActivacion = true
+onActivated(() => {
+  if (primeraActivacion) {
+    primeraActivacion = false
+    return
+  }
+  cargarDatos()
+})
 
 let dejarDeEscuchar
+let ignorarCambioPropio = false
 onMounted(() => {
-  dejarDeEscuchar = escucharCursos(usuarioId.value, cargarDatos)
+  dejarDeEscuchar = escucharCursos(usuarioId.value, () => {
+    if (!ignorarCambioPropio) cargarDatos()
+  })
 })
 onUnmounted(() => dejarDeEscuchar?.())
 
-function agregarCurso() {
-  const id = Math.max(0, ...cursos.value.map((curso) => curso.id)) + 1
-  const nombre = nombresCursos[id - 1] || `Curso ${id}`
-  persistirDatos([...cursos.value, { id, nombre, materias: [] }])
-  cursoId.value = id
-  materiaSeleccionadaId.value = null
+function modificarCursos() {
+  cursosBorrador.value = copiarCursos(cursos.value)
+  editando.value = true
+  error.value = ''
 }
 
-async function mostrarCajaMateria() {
-  mostrarCaja.value = true
-  await nextTick()
-  entradaMateria.value.focus()
+function cancelarCambios() {
+  cursosBorrador.value = copiarCursos(cursos.value)
+  editando.value = false
+  error.value = ''
 }
 
-function agregarMateria() {
-  const nombre = nombreMateria.value.trim()
-  if (!nombre || !cursoActual.value) return
-  const materias = cursoActual.value.materias
-  const id = Math.max(0, ...materias.map((materia) => materia.id)) + 1
-  const nuevosCursos = cursos.value.map((curso) =>
-    curso.id === cursoId.value
-      ? {
-          ...curso,
-          materias: [
-            ...curso.materias,
-            {
-              id,
-              nombre,
-              color: colores[(id - 1) % colores.length],
-            },
-          ],
-        }
-      : curso,
-  )
-  persistirDatos(nuevosCursos)
-  nombreMateria.value = ''
-}
-
-function eliminarMateria(id) {
-  const materia = cursoActual.value?.materias.find((item) => item.id === id)
-  if (!materia) return
-  if (
-    !window.confirm(
-      `¿Estás seguro de que querés eliminar "${materia.nombre}" de este curso?`,
+function alternarAnio(id, seleccionado) {
+  if (seleccionado) {
+    if (!cursosBorrador.value.some((curso) => curso.id === id)) {
+      const anio = aniosCatalogo.value.find((item) => item.id === id)
+      cursosBorrador.value.push({
+        id,
+        nombre: anio?.name || `${id}° año`,
+        materias: [],
+      })
+    }
+  } else {
+    cursosBorrador.value = cursosBorrador.value.filter(
+      (curso) => curso.id !== id,
     )
-  ) {
+  }
+  cursosBorrador.value.sort((a, b) => a.id - b.id)
+}
+
+function opcionesMateria(curso) {
+  return materiasCatalogo.value[curso.id] || []
+}
+
+function alternarMateria(curso, materia, seleccionado) {
+  if (seleccionado) {
+    if (curso.materias.some((elegida) => elegida.id === materia.id)) return
+    curso.materias.push({
+      id: materia.id,
+      nombre: materia.name,
+      color: materia.color,
+    })
+  } else {
+    curso.materias = curso.materias.filter(
+      (elegida) => elegida.id !== materia.id,
+    )
+  }
+}
+
+function confirmarCursos() {
+  if (cursosBorrador.value.length === 0) {
+    error.value = 'Seleccioná al menos un año para continuar.'
     return
   }
 
-  const nuevosCursos = cursos.value.map((curso) =>
-    curso.id === cursoId.value
-      ? {
-          ...curso,
-          materias: curso.materias.filter((item) => item.id !== id),
-        }
-      : curso,
+  const quitados = cursos.value.filter(
+    (curso) => !cursosBorrador.value.some((borrador) => borrador.id === curso.id),
   )
-  if (persistirDatos(nuevosCursos) && materiaSeleccionadaId.value === id) {
+  if (quitados.length > 0) {
+    const nombresQuitados = quitados.map((curso) => etiquetaAnio(curso.id)).join(', ')
+    const confirmar = window.confirm(
+      `¿Querés quitar ${nombresQuitados} de tus cursos? La configuración actual se actualizará, pero las tutorías históricas no se borrarán.`,
+    )
+    if (!confirmar) return
+  }
+
+  try {
+    const nuevosCursos = copiarCursos(cursosBorrador.value)
+    ignorarCambioPropio = true
+    try {
+      guardarCursos(usuarioId.value, nuevosCursos)
+    } finally {
+      ignorarCambioPropio = false
+    }
+    cursos.value = nuevosCursos
+    cursoId.value = nuevosCursos.some((curso) => curso.id === cursoId.value)
+      ? cursoId.value
+      : nuevosCursos[0].id
     materiaSeleccionadaId.value = null
+    editando.value = false
+    error.value = ''
+  } catch (causa) {
+    error.value = `No se pudieron guardar los cursos: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
   }
 }
 </script>
 
 <template>
-  <section>
-    <div class="encabezadoCursos">
-      <div class="listaCursos">
-        <button
-          v-for="curso in cursos"
-          :key="curso.id"
-          class="curso"
-          :class="{ activo: cursoId === curso.id }"
-          :aria-pressed="cursoId === curso.id"
-          @click="
-            cursoId = curso.id;
-            materiaSeleccionadaId = null
-          "
-        >
-          Curso {{ curso.id }}
-        </button>
+  <section class="configuracion-cursos">
+    <p v-if="error" class="error-cursos" role="alert">{{ error }}</p>
+    <p v-if="cargando" class="estado-catalogo-docente" role="status">
+      Cargando cursos y materias de la escuela…
+    </p>
+
+    <div v-if="editando" class="configuracion">
+      <div class="titulo-configuracion">
+        <div>
+          <h2>Elegí tus cursos y materias</h2>
+          <p>
+            Seleccioná los años que acompañás y las materias que dictás. La
+            lista la mantiene el equipo de gestión.
+          </p>
+        </div>
       </div>
-      <div class="acciones">
-        <button class="agregarCurso" @click="agregarCurso">
-          + Agregar curso
+
+      <fieldset class="selector-anios">
+        <legend>Años</legend>
+        <label v-for="id in 6" :key="id" class="opcion-anio">
+          <input
+            type="checkbox"
+            :aria-label="etiquetaAnio(id)"
+            :checked="cursosBorrador.some((curso) => curso.id === id)"
+            @change="alternarAnio(id, $event.target.checked)"
+          />
+          <span>{{ etiquetaAnio(id) }}</span>
+        </label>
+      </fieldset>
+
+      <section
+        v-for="curso in cursosBorrador"
+        :key="curso.id"
+        class="materias-anio"
+        :aria-labelledby="`titulo-materias-${curso.id}`"
+      >
+        <h3 :id="`titulo-materias-${curso.id}`">
+          Materias de {{ etiquetaAnio(curso.id) }}
+        </h3>
+        <div class="opciones-materias">
+          <label
+            v-for="materia in opcionesMateria(curso)"
+            :key="materia.id"
+            class="opcion-materia"
+          >
+            <input
+              type="checkbox"
+              :aria-label="materia.name"
+              :checked="curso.materias.some((elegida) => elegida.id === materia.id)"
+              @change="
+                alternarMateria(curso, materia, $event.target.checked)
+              "
+            />
+            <span>{{ materia.name }}</span>
+          </label>
+        </div>
+        <p v-if="opcionesMateria(curso).length === 0" class="sin-materias">
+          Todavía no hay materias activas para este año. Pedile al equipo de gestión que las cargue.
+        </p>
+      </section>
+
+      <div class="acciones-configuracion">
+        <button class="guardar" @click="confirmarCursos">
+          Confirmar cursos y materias
         </button>
-        <button class="overview">Overview</button>
+        <button
+          v-if="cursos.length > 0"
+          class="cancelar"
+          @click="cancelarCambios"
+        >
+          Cancelar cambios
+        </button>
       </div>
     </div>
-    <p v-if="error" class="error-cursos" role="alert">{{ error }}</p>
-    <h2 class="titulo-curso">{{ cursoActual?.nombre || `Curso ${cursoId}` }}</h2>
-    <slot
-      :curso="cursoActual"
-      :materia="materiaActual"
-      :user-id="usuarioId"
-    />
-    <div class="materias">
-      <div class="encabezadoMaterias">
-        <h2>Materias</h2>
-        <button class="botonMateria" @click="mostrarCajaMateria">
-          + Agregar materia
-        </button>
-      </div>
-      <form
-        v-if="mostrarCaja"
-        class="cajaMateria"
-        @submit.prevent="agregarMateria"
-      >
-        <input
-          ref="entradaMateria"
-          v-model="nombreMateria"
-          type="text"
-          aria-label="Nombre de la materia"
-          placeholder="Nombre de la materia"
-          required
-        />
-        <button type="submit">Agregar</button>
-      </form>
-      <div class="listaMaterias">
-        <button
-          type="button"
-          class="filtro-materia"
-          :class="{ seleccionado: materiaSeleccionadaId === null }"
-          :aria-pressed="materiaSeleccionadaId === null"
-          @click="materiaSeleccionadaId = null"
-        >
-          Todas
-        </button>
-        <div
-          v-for="materia in cursoActual.materias"
-          :key="materia.id"
-          class="materia"
-          :class="{ 'materia-seleccionada': materiaSeleccionadaId === materia.id }"
-          :style="{ backgroundColor: materia.color }"
-        >
+
+    <template v-else>
+      <div class="encabezado-cursos">
+        <div class="lista-cursos">
           <button
-            type="button"
-            class="seleccionar-materia"
-            :aria-pressed="materiaSeleccionadaId === materia.id"
-            @click="materiaSeleccionadaId = materia.id"
+            v-for="curso in cursos"
+            :key="curso.id"
+            class="curso"
+            :class="{ activo: cursoId === curso.id }"
+            :aria-pressed="cursoId === curso.id"
+            @click="
+              cursoId = curso.id;
+              materiaSeleccionadaId = null
+            "
           >
-            {{ materia.nombre }}
-          </button>
-          <button
-            type="button"
-            class="eliminar"
-            :aria-label="`Eliminar ${materia.nombre}`"
-            @click="eliminarMateria(materia.id)"
-          >
-            ×
+            {{ etiquetaAnio(curso.id) }}
           </button>
         </div>
-        <p v-if="cursoActual?.materias.length === 0" class="sin-materias">
-          Agregá materias para usarlas en el calendario y al programar tutorías.
-        </p>
+        <button class="modificar" @click="modificarCursos">
+          Modificar cursos y materias
+        </button>
       </div>
-    </div>
+
+      <template v-if="cursoActual">
+        <slot
+          :curso="cursoActual"
+          :materia="materiaActual"
+          :user-id="usuarioId"
+        />
+        <div class="materias">
+          <div class="encabezado-materias">
+            <h2>Materias de {{ etiquetaAnio(cursoActual.id) }}</h2>
+          </div>
+          <div class="lista-materias">
+            <button
+              type="button"
+              class="filtro-materia"
+              :class="{ seleccionado: materiaSeleccionadaId === null }"
+              :aria-pressed="materiaSeleccionadaId === null"
+              @click="materiaSeleccionadaId = null"
+            >
+              Todas
+            </button>
+            <div
+              v-for="materia in cursoActual.materias"
+              :key="materia.id"
+              class="materia"
+              :class="{
+                'materia-seleccionada': materiaSeleccionadaId === materia.id,
+              }"
+              :style="{ backgroundColor: materia.color }"
+            >
+              <button
+                type="button"
+                class="seleccionar-materia"
+                :aria-pressed="materiaSeleccionadaId === materia.id"
+                @click="materiaSeleccionadaId = materia.id"
+              >
+                {{ materia.nombre }}
+              </button>
+            </div>
+            <p v-if="cursoActual.materias.length === 0" class="sin-materias">
+              No seleccionaste materias para este año. Podés agregarlas en
+              “Modificar cursos y materias”.
+            </p>
+          </div>
+        </div>
+      </template>
+    </template>
   </section>
 </template>
 
 <style scoped>
-.encabezadoCursos,
-.listaCursos,
-.acciones,
-.encabezadoMaterias,
-.cajaMateria,
-.listaMaterias {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.encabezadoCursos,
-.encabezadoMaterias {
-  justify-content: space-between;
-}
-
-section {
+.configuracion-cursos {
   width: 100%;
 }
 
-.encabezadoCursos,
+.configuracion,
 .materias {
-  padding: 20px;
+  padding: 22px;
   border: 1px solid #e3ebe5;
   border-radius: 20px;
   background: #fff;
   box-shadow: 0 10px 28px rgba(27, 62, 43, 0.045);
 }
 
-.encabezadoCursos {
-  padding: 8px 0 16px;
-  border-bottom: 1px solid #e8eee9;
+.titulo-configuracion h2,
+.encabezado-materias h2 {
+  margin: 0;
+  color: #203d2f;
+  font-size: 19px;
+  font-weight: 750;
 }
 
+.titulo-configuracion p {
+  margin: 8px 0 20px;
+  color: #728078;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.selector-anios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 20px;
+  padding: 0;
+  border: 0;
+}
+
+.selector-anios legend {
+  width: 100%;
+  margin-bottom: 10px;
+  color: #46564d;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.opcion-anio,
+.opcion-materia {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 9px 13px;
+  border: 1px solid #dfe8e1;
+  border-radius: 11px;
+  color: #405248;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.opcion-anio:has(input:checked),
+.opcion-materia:has(input:checked) {
+  border-color: #34795a;
+  background: #edf5ef;
+  color: #285d40;
+}
+
+.materias-anio {
+  margin: 18px 0;
+  padding: 18px;
+  border: 1px solid #e7eee9;
+  border-radius: 15px;
+  background: #fbfdfb;
+}
+
+.materias-anio h3 {
+  margin: 0 0 14px;
+  color: #294d38;
+  font-size: 16px;
+}
+
+.opciones-materias,
+.lista-cursos,
+.encabezado-cursos,
+.acciones-configuracion,
+.lista-materias {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.acciones-configuracion {
+  margin-top: 18px;
+}
+
+.guardar,
+.cancelar,
 .curso,
-.agregarCurso,
-.overview,
-.botonMateria,
-.cajaMateria button {
+.modificar,
+.filtro-materia {
   min-height: 40px;
   padding: 9px 15px;
   border: 1px solid #dfe8e1;
@@ -284,62 +454,54 @@ section {
   color: #4b5c52;
   font-size: 13px;
   font-weight: 650;
-  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+  cursor: pointer;
 }
 
-.curso:hover,
-.overview:hover {
-  border-color: #b9d7c3;
-  background: #f2f8f3;
-  color: #285d40;
-}
-
-.curso.activo {
-  border-color: #34795a;
-  background: #34795a;
-  color: white;
-  font-weight: 750;
-  box-shadow: 0 6px 14px rgba(52, 121, 90, 0.18);
-}
-
-.agregarCurso,
-.botonMateria,
-.cajaMateria button {
+.guardar {
   border-color: #34795a;
   background: #34795a;
   color: #fff;
 }
 
-.agregarCurso:hover,
-.botonMateria:hover,
-.cajaMateria button:hover {
-  transform: translateY(-1px);
-  background: #285f44;
+.cancelar {
+  background: #f5f7f5;
 }
 
-.overview {
-  background: #f4f7f4;
-  color: #728078;
+.encabezado-cursos {
+  justify-content: space-between;
+  padding: 8px 0 16px;
+  border-bottom: 1px solid #e8eee9;
 }
 
-.contenido section > h2 {
-  margin: 21px 0 15px;
-  color: #46564d;
-  font-size: 16px;
-  font-weight: 700;
+.curso.activo {
+  border-color: #34795a;
+  background: #34795a;
+  color: #fff;
+}
+
+.modificar:hover,
+.cancelar:hover,
+.curso:hover {
+  border-color: #b9d7c3;
+  background: #f2f8f3;
+  color: #285d40;
+}
+
+.materias {
+  margin-top: 20px;
+}
+
+.encabezado-materias {
+  margin-bottom: 15px;
 }
 
 .materia {
   display: inline-flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 7px;
   padding: 12px 14px;
   border: 1px solid rgba(35, 53, 45, 0.06);
   border-radius: 13px;
   color: #31453a;
-  font-size: 14px;
-  font-weight: 650;
   box-shadow: 0 5px 14px rgba(35, 53, 45, 0.045);
 }
 
@@ -348,24 +510,14 @@ section {
   border: 0;
   background: transparent;
   color: inherit;
-  font-size: inherit;
-  font-weight: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
 }
 
 .materia-seleccionada {
   outline: 2px solid #34795a;
   outline-offset: 2px;
-}
-
-.filtro-materia {
-  min-height: 39px;
-  padding: 9px 14px;
-  border: 1px solid #dfe8e1;
-  border-radius: 11px;
-  background: #fff;
-  color: #4b5c52;
-  font-size: 13px;
-  font-weight: 650;
 }
 
 .filtro-materia.seleccionado {
@@ -375,9 +527,6 @@ section {
 }
 
 .sin-materias {
-  width: 100%;
-  margin: 0;
-  padding: 7px 0;
   color: #89958e;
   font-size: 12px;
 }
@@ -388,72 +537,20 @@ section {
   font-size: 13px;
 }
 
-.encabezadoMaterias {
-  margin-top: 21px;
-}
-
-.encabezadoMaterias h2 {
-  margin: 0;
-  color: #203d2f;
-  font-size: 19px;
-  font-weight: 750;
-}
-
-.cajaMateria input {
-  min-height: 40px;
-  padding: 9px 13px;
-  border: 1px solid #dce6df;
-  border-radius: 11px;
-  outline: none;
-}
-
-.cajaMateria input:focus {
-  border-color: #69a985;
-  box-shadow: 0 0 0 4px rgba(74, 154, 112, 0.12);
-}
-
-.cajaMateria,
-.listaMaterias {
-  margin-top: 16px;
-}
-
-.eliminar {
-  width: 25px;
-  height: 25px;
-  border: 0;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.68);
-  color: #4c5e52;
-  font-size: 18px;
-  line-height: 1;
-  transition: background-color 0.2s ease, color 0.2s ease;
-}
-
-.eliminar:hover {
-  background: #fff;
-  color: #a53d3d;
+.estado-catalogo-docente {
+  margin: 8px 0;
+  color: #728078;
+  font-size: 12px;
 }
 
 @media (max-width: 520px) {
-  .encabezadoCursos {
-    align-items: flex-start;
-  }
-
-  .acciones {
-    width: 100%;
-  }
-
-  .agregarCurso,
-  .overview {
-    flex: 1 1 auto;
-  }
-
+  .configuracion,
   .materias {
     padding: 16px 13px;
   }
 
-  .cajaMateria input {
-    flex: 1 1 100%;
+  .encabezado-cursos {
+    align-items: flex-start;
   }
 }
 </style>

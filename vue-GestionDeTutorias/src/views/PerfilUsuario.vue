@@ -9,6 +9,7 @@ import {
   escucharPerfil,
   guardarPerfil,
 } from '../lib/datosLocales'
+import { clienteSupabase } from '../lib/supabase'
 
 const props = defineProps({
   sesion: { type: Object, default: null },
@@ -136,7 +137,7 @@ function quitarFoto() {
   error.value = ''
 }
 
-function guardarCambios() {
+async function guardarCambios() {
   if (!tieneSesion.value) {
     error.value = 'Iniciá sesión para modificar tu perfil.'
     return
@@ -161,6 +162,11 @@ function guardarCambios() {
   }
 
   try {
+    const { error: errorPerfil } = await clienteSupabase()
+      .from('profiles')
+      .update({ full_name: nombre })
+      .eq('id', usuarioId.value)
+    if (errorPerfil) throw errorPerfil
     guardarPerfil(usuarioId.value, {
       nombre,
       telefono,
@@ -170,7 +176,7 @@ function guardarCambios() {
     perfil.telefono = telefono
     emit('perfil-actualizado', { nombre, telefono })
     error.value = ''
-    mensaje.value = 'Tus cambios se guardaron en este navegador.'
+    mensaje.value = 'Nombre actualizado en la base de datos. El teléfono y la foto quedan asociados a este dispositivo.'
   } catch (causa) {
     error.value = `No se pudieron guardar los cambios: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
     mensaje.value = ''
@@ -192,7 +198,7 @@ function abrirSelectorFoto() {
 </script>
 
 <template>
-  <BarraLateral />
+  <BarraLateral :rol="sesion?.user?.user_metadata?.rol" />
 
   <main class="perfil-pagina">
     <section v-if="!tieneSesion" class="perfil-sin-sesion">
@@ -386,9 +392,9 @@ function abrirSelectorFoto() {
           <path d="M12 3 19 6v5.5c0 4.4-3 7.8-7 9.5-4-1.7-7-5.1-7-9.5V6l7-3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
           <path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
-        Tus datos y la foto quedan guardados solo en este navegador. Este modo
-        de demostración no ofrece cifrado ni sincronización; no guardes
-        información sensible hasta conectar una autenticación segura.
+        El nombre y el rol se guardan en Supabase. El teléfono, la foto, los
+        cursos y las materias quedan en este navegador y no se sincronizan
+        entre dispositivos.
       </p>
     </template>
   </main>

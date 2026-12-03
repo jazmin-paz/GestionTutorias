@@ -1,35 +1,31 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { cargarTutorias, escucharTutorias } from '../lib/datosLocales'
+import { computed, onActivated, ref, watch } from 'vue'
+import { listarTutorias } from '../lib/supabase'
 
 const props = defineProps({
   curso: { type: Object, default: null },
   materia: { type: Object, default: null },
-  userId: { type: String, default: 'cuenta-demo' },
+  userId: { type: String, default: '' },
 })
 
 const diasSemana = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
 const mesActual = ref(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
 const tutorias = ref([])
 const error = ref('')
-const usuarioId = computed(() => props.userId || 'cuenta-demo')
+const usuarioId = computed(() => props.userId || '')
 
-function cargarDatos() {
+async function cargarDatos() {
+  if (!usuarioId.value) return
   try {
-    tutorias.value = cargarTutorias(usuarioId.value)
+    tutorias.value = await listarTutorias(usuarioId.value, 'Docente')
     error.value = ''
   } catch (causa) {
-    error.value = `No se pudieron cargar las tutorías: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
+    error.value = `No se pudieron cargar las tutorías compartidas: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
   }
 }
 
 watch(usuarioId, cargarDatos, { immediate: true })
-
-let dejarDeEscuchar
-onMounted(() => {
-  dejarDeEscuchar = escucharTutorias(usuarioId.value, cargarDatos)
-})
-onUnmounted(() => dejarDeEscuchar?.())
+onActivated(cargarDatos)
 
 const mesTitulo = computed(() =>
   mesActual.value.toLocaleDateString('es-AR', {

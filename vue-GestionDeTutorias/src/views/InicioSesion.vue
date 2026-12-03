@@ -5,12 +5,12 @@ defineProps({
   mensaje: { type: String, default: '' },
 })
 const emit = defineEmits(['ingresar'])
-const nombre = ref('')
+const email = ref('')
 const contrasena = ref('')
 
 function ingresar() {
   emit('ingresar', {
-    nombre: nombre.value.trim(),
+    email: email.value.trim(),
     contrasena: contrasena.value,
   })
   contrasena.value = ''
@@ -42,11 +42,11 @@ function ingresar() {
       </div>
       <h1>INICIO DE SESIÓN</h1>
       <form @submit.prevent="ingresar">
-        <label for="nombre">Nombre de la cuenta o correo</label>
+        <label for="email">Correo electrónico</label>
         <input
-          id="nombre"
-          v-model="nombre"
-          type="text"
+          id="email"
+          v-model="email"
+          type="email"
           autocomplete="username"
           required
         />
@@ -63,8 +63,30 @@ function ingresar() {
       </form>
       <p id="mensaje" role="status">{{ mensaje }}</p>
       <p>¿No tenés una cuenta? <a href="#registro">REGISTRATE</a></p>
+      <a class="enlace-demo" href="#demo-gestion">
+        Ver demo del equipo de gestión
+      </a>
     </div>
   </section>
 </template>
 
 <style scoped src="../assets/inicio.css"></style>
+
+<style scoped>
+.enlace-demo {
+  display: inline-flex;
+  justify-content: center;
+  margin-top: 8px;
+  padding: 10px 13px;
+  border: 1px solid #dfe8e1;
+  border-radius: 10px;
+  background: #f7faf7;
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.enlace-demo:hover {
+  border-color: #b9d7c3;
+  background: #f0f7f1;
+}
+</style>

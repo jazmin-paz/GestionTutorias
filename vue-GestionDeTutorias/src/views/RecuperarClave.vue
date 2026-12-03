@@ -1,11 +1,14 @@
 <script setup>
 import { ref } from 'vue'
 
+defineProps({
+  mensaje: { type: String, default: '' },
+})
+const emit = defineEmits(['restablecer-clave'])
 const email = ref('')
-const mensaje = ref('')
 
 function restablecer() {
-  mensaje.value = 'La recuperación por correo necesita un servicio de envío.'
+  emit('restablecer-clave', email.value.trim())
 }
 </script>
 

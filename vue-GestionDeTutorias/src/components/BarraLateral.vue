@@ -1,3 +1,24 @@
+<script setup>
+import { ref } from 'vue'
+import { clienteSupabase } from '../lib/supabase'
+
+const props = defineProps({
+  rol: { type: String, default: 'Docente' },
+})
+const esGestion = props.rol === 'Equipo de gestión'
+const error = ref('')
+
+async function cerrarSesion() {
+  try {
+    const { error: causa } = await clienteSupabase().auth.signOut()
+    if (causa) throw causa
+    window.location.hash = 'inicio'
+  } catch (causa) {
+    error.value = `No se pudo cerrar la sesión: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
+  }
+}
+</script>
+
 <template>
   <aside class="sidebar" aria-label="Navegación">
     <div class="sidebar-brand" aria-hidden="true">
@@ -23,6 +44,7 @@
       </svg>
     </a>
     <a
+      v-if="!esGestion"
       href="#CrearTutoria"
       class="sidebar-icon tutorias-icon"
       title="CrearTutoria"
@@ -34,6 +56,7 @@
       </svg>
     </a>
     <a
+      v-if="!esGestion"
       href="#biblioteca"
       class="sidebar-icon biblioteca-icon"
       title="Biblioteca"
@@ -42,6 +65,28 @@
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
         <path d="M3.5 6.5h4v14h-4zM10 4.5h4v16h-4zM16.5 7h4v13.5h-4z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
         <path d="M5 9h1M11.5 7h1M18 9.5h1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+      </svg>
+    </a>
+    <a v-if="esGestion" href="#historial" class="sidebar-icon" title="Historial institucional" aria-label="Historial institucional">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+        <path d="M4 5h16v15H4zM8 9h8M8 13h8M8 17h4M7 2v3M17 2v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </a>
+    <a v-if="esGestion" href="#asistencias" class="sidebar-icon" title="Asistencias" aria-label="Asistencias">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+        <path d="M5 4h14v17H5zM8 9h8M8 13h3M8 17h3M14 15l1.5 1.5L19 13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </a>
+    <a
+      v-if="esGestion"
+      href="#catalogo"
+      class="sidebar-icon catalogo-icon"
+      title="Datos de la escuela"
+      aria-label="Datos de la escuela"
+    >
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+        <path d="M4 20V5.5L12 3l8 2.5V20H4Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+        <path d="M8 8h2M14 8h2M8 12h2M14 12h2M10 20v-4h4v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
       </svg>
     </a>
     <a
@@ -55,6 +100,12 @@
         <path d="M4.5 20a7.5 7.5 0 0 1 15 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
       </svg>
     </a>
+    <button class="sidebar-icon cerrar-sesion" type="button" title="Cerrar sesión" aria-label="Cerrar sesión" @click="cerrarSesion">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+        <path d="M10 4H5v16h5M14 8l4 4-4 4M8 12h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
+    <p v-if="error" class="error-salida" role="alert">{{ error }}</p>
   </aside>
 </template>
 <style scoped>
@@ -102,8 +153,30 @@
   margin-top: 12px;
 }
 
+.catalogo-icon {
+  margin-top: 5px;
+}
+
 .perfil-icon {
+  margin-top: 12px;
+}
+
+.cerrar-sesion {
   margin-top: auto;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.error-salida {
+  position: absolute;
+  bottom: 60px;
+  width: 150px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #fff;
+  color: #963f38;
+  font-size: 11px;
 }
 
 .sidebar-icon:hover {

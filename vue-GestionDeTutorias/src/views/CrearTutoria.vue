@@ -11,12 +11,13 @@ import BarraLateral from '../components/BarraLateral.vue'
 import PieBiblioteca from '../components/PieBiblioteca.vue'
 import {
   cargarCursos,
-  cargarTutorias as leerTutorias,
   escucharCursos,
-  escucharTutorias,
-  estudiantesPorCurso,
-  guardarTutorias,
 } from '../lib/datosLocales'
+import {
+  guardarTutoria as guardarTutoriaEnBase,
+  listarEstudiantes,
+  listarTutorias,
+} from '../lib/supabase'
 
 const props = defineProps({
   sesion: { type: Object, default: null },
@@ -24,21 +25,20 @@ const props = defineProps({
 
 const milisegundosHora = 60 * 60 * 1000
 const minuto = 60 * 1000
-const usuarioId = computed(() => props.sesion?.user?.id || 'cuenta-demo')
+const usuarioId = computed(() => props.sesion?.user?.id || '')
+const rol = computed(() => props.sesion?.user?.user_metadata?.rol || 'Docente')
 const ahora = ref(Date.now())
 const reloj = setInterval(() => {
   ahora.value = Date.now()
 }, 30000)
 const tutorias = ref([])
 const cursos = ref([])
+const estudiantesPadron = ref([])
 const cargando = ref(false)
 const mensaje = ref('')
 const error = ref('')
 const editandoId = ref('')
 const avisoEditado = ref(false)
-const tutoriaSeleccionada = ref(null)
-const estadoAsistencia = ref('presente')
-const motivoInasistencia = ref('')
 
 function nuevaFicha() {
   return {
@@ -68,10 +68,13 @@ const materiasDisponibles = computed(
 )
 const estudiantesDisponibles = computed(
   () => {
-    const nombres = estudiantesPorCurso[ficha.curso] || []
-    return ficha.estudiante && !nombres.includes(ficha.estudiante)
-      ? [...nombres, ficha.estudiante]
-      : nombres
+    const curso = cursos.value.find((item) => item.nombre === ficha.curso)
+    const lista = estudiantesPadron.value.filter(
+      (estudiante) => estudiante.school_year_id === curso?.id,
+    )
+    return ficha.estudiante && !lista.some((estudiante) => estudiante.full_name === ficha.estudiante)
+      ? [...lista, { id: `historico-${ficha.estudiante}`, full_name: ficha.estudiante }]
+      : lista
   },
 )
 const modoEdicion = computed(() => Boolean(editandoId.value))
@@ -103,16 +106,12 @@ watch(
   () => [ficha.fecha_tutoria, ficha.hora_tutoria],
   actualizarNotificacion,
 )
-watch(
-  () => ficha.curso,
-  (curso, anterior) => {
-    if (!anterior || curso === anterior || modoEdicion.value) return
-    ficha.estudiante = ''
-    ficha.asignatura = ''
-    ficha.email_estudiante = ''
-    ficha.email_familia = ''
-  },
-)
+function alCambiarCurso() {
+  ficha.estudiante = ''
+  ficha.asignatura = ''
+  ficha.email_estudiante = ''
+  ficha.email_familia = ''
+}
 
 const citasOrdenadas = computed(() =>
   [...tutorias.value].sort((a, b) => {
@@ -128,14 +127,6 @@ function fechaYHora(cita) {
   return `${fecha.toLocaleDateString('es-AR', { day: 'numeric', month: 'long', year: 'numeric' })} · ${cita.hora_tutoria.slice(0, 5)}`
 }
 
-function fechaHoraCita(cita) {
-  return new Date(`${cita.fecha_tutoria}T${cita.hora_tutoria}`)
-}
-
-function puedeRegistrarAsistencia(cita) {
-  return fechaHoraCita(cita).getTime() <= Date.now()
-}
-
 function nombreProfesor() {
   return (
     props.sesion?.user?.user_metadata?.nombre ||
@@ -144,15 +135,21 @@ function nombreProfesor() {
   )
 }
 
-function cargarTutorias() {
+async function cargarTutorias() {
+  if (!usuarioId.value) return
   cargando.value = true
   error.value = ''
 
   try {
-    tutorias.value = leerTutorias(usuarioId.value)
     cursos.value = cargarCursos(usuarioId.value)
+    const [registros, estudiantes] = await Promise.all([
+      listarTutorias(usuarioId.value, rol.value),
+      listarEstudiantes(),
+    ])
+    tutorias.value = registros
+    estudiantesPadron.value = estudiantes
   } catch (causa) {
-    error.value = `No se pudieron leer los datos de este navegador: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
+    error.value = `No se pudieron leer las tutorías de la base de datos: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
   } finally {
     cargando.value = false
   }
@@ -164,20 +161,28 @@ watch(
   { immediate: true },
 )
 
-let dejarDeEscucharTutorias
 let dejarDeEscucharCursos
 onMounted(() => {
-  dejarDeEscucharTutorias = escucharTutorias(usuarioId.value, cargarTutorias)
   dejarDeEscucharCursos = escucharCursos(usuarioId.value, cargarTutorias)
 })
 
-function persistirTutorias(actualizadas) {
+async function persistirTutorias(actualizadas) {
   try {
-    guardarTutorias(usuarioId.value, actualizadas)
-    tutorias.value = actualizadas
+    const anteriores = new Map(tutorias.value.map((tutoria) => [tutoria.id, tutoria]))
+    const cambios = actualizadas.filter(
+      (tutoria) =>
+        !anteriores.has(tutoria.id) ||
+        JSON.stringify(anteriores.get(tutoria.id)) !== JSON.stringify(tutoria),
+    )
+    const guardadas = await Promise.all(
+      cambios.map((tutoria) => guardarTutoriaEnBase(tutoria)),
+    )
+    const porId = new Map(tutorias.value.map((tutoria) => [tutoria.id, tutoria]))
+    guardadas.forEach((tutoria) => porId.set(tutoria.id, tutoria))
+    tutorias.value = [...porId.values()]
     return true
   } catch (causa) {
-    error.value = `No se pudieron guardar las tutorías en este navegador: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
+    error.value = `No se pudieron guardar las tutorías en la base de datos: ${causa instanceof Error ? causa.message : 'Error desconocido.'}`
     return false
   }
 }
@@ -205,7 +210,7 @@ function limpiarFicha() {
   avisoEditado.value = false
 }
 
-function guardarTutoria() {
+async function guardarTutoria() {
   if (!props.sesion?.user?.id) {
     error.value = 'Iniciá sesión con una cuenta docente para guardar tutorías.'
     return
@@ -221,8 +226,21 @@ function guardarTutoria() {
   error.value = ''
   mensaje.value = ''
 
+  const cursoDeCatalogo = cursos.value.find((curso) => curso.nombre === ficha.curso)
+  const estudianteDeCatalogo = estudiantesDisponibles.value.find(
+    (estudiante) =>
+      estudiante.full_name === ficha.estudiante &&
+      !String(estudiante.id).startsWith('historico-'),
+  )
+  const materiaDeCatalogo = materiasDisponibles.value.find(
+    (materia) => materia.nombre === ficha.asignatura,
+  )
+  const tutoriaOriginal = tutorias.value.find((tutoria) => tutoria.id === editandoId.value)
+  const referenciasNuevas =
+    cursoDeCatalogo?.id && estudianteDeCatalogo?.id && materiaDeCatalogo?.id
+
   const datos = {
-    id: editandoId.value || `tutoria-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    id: editandoId.value || undefined,
     created_by: props.sesion.user.id,
     profesor: nombreProfesor(),
     estudiante: ficha.estudiante.trim(),
@@ -230,10 +248,22 @@ function guardarTutoria() {
     email_familia: ficha.email_familia.trim().toLowerCase(),
     curso: ficha.curso,
     asignatura: ficha.asignatura,
+    school_year_id: referenciasNuevas
+      ? cursoDeCatalogo.id
+      : tutoriaOriginal?.school_year_id || null,
+    school_student_id: referenciasNuevas
+      ? estudianteDeCatalogo.id
+      : tutoriaOriginal?.school_student_id || null,
+    school_subject_id: referenciasNuevas
+      ? materiaDeCatalogo.id
+      : tutoriaOriginal?.school_subject_id || null,
     fecha_tutoria: ficha.fecha_tutoria,
     hora_tutoria: ficha.hora_tutoria,
     notificacion_programada_para: new Date(ficha.notificacion_local).toISOString(),
     contenidos: ficha.contenidos.trim(),
+    observacion_docente:
+      tutorias.value.find((tutoria) => tutoria.id === editandoId.value)
+        ?.observacion_docente || '',
     asistencia_estado: 'pendiente',
     motivo_inasistencia: '',
     notificacion_estado: 'pendiente',
@@ -255,10 +285,10 @@ function guardarTutoria() {
       )
     : [...tutorias.value, datos]
 
-  if (!persistirTutorias(nuevasTutorias)) return
+  if (!(await persistirTutorias(nuevasTutorias))) return
 
   mensaje.value = editandoId.value
-    ? 'Los cambios de la tutoría se guardaron en este navegador.'
+    ? 'Los cambios de la tutoría se guardaron en la base de datos.'
     : 'La tutoría quedó programada. El aviso aparecerá aquí cuando llegue la fecha elegida.'
   limpiarFicha()
 }
@@ -282,20 +312,7 @@ function editarTutoria(cita) {
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
-function abrirAsistencia(cita) {
-  if (!puedeRegistrarAsistencia(cita)) {
-    error.value = 'La asistencia se registra después de la fecha y hora de la tutoría.'
-    return
-  }
-  tutoriaSeleccionada.value = cita
-  estadoAsistencia.value =
-    cita.asistencia_estado === 'pendiente' ? 'presente' : cita.asistencia_estado
-  motivoInasistencia.value = cita.motivo_inasistencia || ''
-  mensaje.value = ''
-  error.value = ''
-}
-
-function enviarInforme(cita) {
+async function enviarInforme(cita) {
   const cuerpo = [
     `Hola, compartimos el informe de la tutoría de ${cita.estudiante}.`,
     '',
@@ -315,7 +332,7 @@ function enviarInforme(cita) {
   const actualizadas = tutorias.value.map((tutoria) =>
     tutoria.id === cita.id ? { ...tutoria, informe_estado: 'preparado' } : tutoria,
   )
-  if (!persistirTutorias(actualizadas)) return false
+  if (!(await persistirTutorias(actualizadas))) return false
 
   mensaje.value =
     'Se preparó el informe en tu aplicación de correo. Revisalo y confirmá el envío.'
@@ -338,7 +355,7 @@ function prepararCorreo(cita, asunto, cuerpo) {
   return true
 }
 
-function prepararAviso(cita) {
+async function prepararAviso(cita) {
   const cuerpo = [
     `Hola, les recordamos la tutoría de ${cita.estudiante}.`,
     '',
@@ -355,7 +372,7 @@ function prepararAviso(cita) {
       ? { ...tutoria, notificacion_estado: 'preparado' }
       : tutoria,
   )
-  if (!persistirTutorias(actualizadas)) return
+  if (!(await persistirTutorias(actualizadas))) return
   mensaje.value =
     'Se preparó el aviso en tu aplicación de correo. Revisalo y confirmá el envío.'
 }
@@ -371,57 +388,19 @@ function estadoAviso(cita) {
   return 'Aviso programado'
 }
 
-function guardarAsistencia() {
-  const cita = tutoriaSeleccionada.value
-  if (!cita) return
-  if (
-    ['ausente', 'justificada'].includes(estadoAsistencia.value) &&
-    !motivoInasistencia.value.trim()
-  ) {
-    error.value = 'Indicá el motivo de la inasistencia o su justificación.'
-    return
-  }
-
+async function reintentarInforme(cita) {
   error.value = ''
-  const nuevasTutorias = tutorias.value.map((tutoria) =>
-    tutoria.id === cita.id
-      ? {
-      ...tutoria,
-      asistencia_estado: estadoAsistencia.value,
-      motivo_inasistencia: motivoInasistencia.value.trim(),
-      informe_estado:
-        estadoAsistencia.value === 'ausente' ? 'pendiente' : 'no_aplica',
-        }
-      : tutoria,
-  )
-  if (!persistirTutorias(nuevasTutorias)) return
-
-  tutoriaSeleccionada.value = null
-  if (estadoAsistencia.value === 'ausente') {
-    mensaje.value =
-      'Inasistencia registrada. Prepará el informe para estudiante y familia desde la tutoría.'
-  } else {
-    mensaje.value =
-      estadoAsistencia.value === 'justificada'
-        ? 'La inasistencia quedó registrada como justificada.'
-        : 'La asistencia quedó registrada.'
-  }
-}
-
-function reintentarInforme(cita) {
-  error.value = ''
-  enviarInforme(cita)
+  await enviarInforme(cita)
 }
 
 onUnmounted(() => {
   clearInterval(reloj)
-  dejarDeEscucharTutorias?.()
   dejarDeEscucharCursos?.()
 })
 </script>
 
 <template>
-  <BarraLateral />
+  <BarraLateral :rol="rol" />
   <main class="crear-tutoria">
     <template v-if="!sesion">
       <section class="estado-acceso">
@@ -450,7 +429,7 @@ onUnmounted(() => {
       <p v-if="error" class="mensaje error" role="alert">{{ error }}</p>
       <p v-if="mensaje" class="mensaje exito" role="status">{{ mensaje }}</p>
       <p class="nota-local">
-        Modo local: se guarda en este dispositivo. Dejá la página abierta para
+        Las tutorías se guardan en la base de datos compartida. Dejá la página abierta para
         ver cuándo preparar los avisos; los correos se confirman desde tu
         aplicación de correo.
       </p>
@@ -461,36 +440,18 @@ onUnmounted(() => {
             <p class="sobretitulo">{{ modoEdicion ? 'ACTUALIZACIÓN' : 'NUEVA CITA' }}</p>
             <h2>{{ modoEdicion ? 'Editar tutoría' : 'Programar tutoría' }}</h2>
           </div>
-          <span class="etiqueta-privacidad">Solo visible para tu cuenta</span>
+          <span class="etiqueta-privacidad">Visible para el equipo autorizado</span>
         </header>
 
         <form class="formulario-cita" @submit.prevent="guardarTutoria">
           <div class="campo">
-            <label for="estudiante">Estudiante</label>
-            <select
-              id="estudiante"
-              v-model="ficha.estudiante"
-              required
-            >
-              <option disabled value="">
-                {{
-                  ficha.curso
-                    ? 'Seleccionar estudiante'
-                    : 'Primero seleccioná un curso'
-                }}
-              </option>
-              <option
-                v-for="estudiante in estudiantesDisponibles"
-                :key="estudiante"
-                :value="estudiante"
-              >
-                {{ estudiante }}
-              </option>
-            </select>
-          </div>
-          <div class="campo">
             <label for="curso">Curso</label>
-            <select id="curso" v-model="ficha.curso" required>
+            <select
+              id="curso"
+              v-model="ficha.curso"
+              required
+              @change="alCambiarCurso"
+            >
               <option disabled value="">Seleccionar curso</option>
               <option
                 v-for="curso in cursos"
@@ -498,6 +459,32 @@ onUnmounted(() => {
                 :value="curso.nombre"
               >
                 {{ curso.nombre }}
+              </option>
+            </select>
+          </div>
+          <div class="campo">
+            <label for="estudiante">Estudiante</label>
+            <select
+              id="estudiante"
+              v-model="ficha.estudiante"
+              :disabled="!ficha.curso || estudiantesDisponibles.length === 0"
+              required
+            >
+              <option disabled value="">
+                {{
+                  !ficha.curso
+                    ? 'Primero seleccioná un curso'
+                    : estudiantesDisponibles.length > 0
+                      ? 'Seleccionar estudiante'
+                      : 'No hay alumnos cargados para este curso'
+                }}
+              </option>
+              <option
+                v-for="estudiante in estudiantesDisponibles"
+                :key="estudiante.id"
+                :value="estudiante.full_name"
+              >
+                {{ estudiante.full_name }}
               </option>
             </select>
           </div>
@@ -687,13 +674,6 @@ onUnmounted(() => {
                 Editar
               </button>
               <button
-                v-if="puedeRegistrarAsistencia(cita)"
-                class="boton-secundario"
-                @click="abrirAsistencia(cita)"
-              >
-                {{ cita.asistencia_estado === 'pendiente' ? 'Registrar asistencia' : 'Editar asistencia' }}
-              </button>
-              <button
                 v-if="
                   cita.asistencia_estado === 'ausente' &&
                   cita.informe_estado !== 'preparado'
@@ -705,51 +685,6 @@ onUnmounted(() => {
               </button>
             </div>
 
-            <form
-              v-if="tutoriaSeleccionada?.id === cita.id"
-              class="formulario-asistencia"
-              @submit.prevent="guardarAsistencia"
-            >
-              <label :for="`estado-${cita.id}`">Resultado de la tutoría</label>
-              <select
-                :id="`estado-${cita.id}`"
-                v-model="estadoAsistencia"
-              >
-                <option value="presente">Presente</option>
-                <option value="ausente">Ausente</option>
-                <option value="justificada">Justificada</option>
-              </select>
-              <label :for="`motivo-${cita.id}`">
-                {{
-                  estadoAsistencia === 'justificada'
-                    ? 'Detalle de la justificación'
-                    : 'Motivo de inasistencia'
-                }}
-              </label>
-              <textarea
-                :id="`motivo-${cita.id}`"
-                v-model="motivoInasistencia"
-                rows="2"
-                :required="estadoAsistencia !== 'presente'"
-                :placeholder="
-                  estadoAsistencia === 'justificada'
-                    ? 'Certificado médico u otra justificación'
-                    : 'Motivo informado'
-                "
-              ></textarea>
-              <div class="acciones-asistencia">
-                <button type="submit" class="boton-principal">
-                  Guardar asistencia
-                </button>
-                <button
-                  type="button"
-                  class="boton-secundario"
-                  @click="tutoriaSeleccionada = null"
-                >
-                  Cancelar
-                </button>
-              </div>
-            </form>
           </article>
         </div>
       </section>

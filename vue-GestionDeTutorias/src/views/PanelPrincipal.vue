@@ -10,7 +10,7 @@ defineProps({
 </script>
 
 <template>
-  <BarraLateral />
+  <BarraLateral :rol="sesion?.user?.user_metadata?.rol" />
   <main class="contenido">
     <NotificacionesTutorias />
     <h1>Mis Tutorías</h1>
